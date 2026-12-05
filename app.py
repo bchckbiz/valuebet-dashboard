@@ -44,7 +44,7 @@ GITHUB_URLS = [
 
 # Dla celów demonstracyjnych użyjemy pustego DataFrame'u, jeśli URL-e nie są zdefiniowane
 df_all = pd.DataFrame() 
-# df_all = load_data(GITHUB_URLS) # Odkomentuj to, gdy podmienisz linki
+df_all = load_data(GITHUB_URLS) # Odkomentuj to, gdy podmienisz linki
 
 # --- OBLICZENIA I PRZETWARZANIE ---
 if not df_all.empty:
