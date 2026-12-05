@@ -35,11 +35,10 @@ def load_data(urls):
 
 # Zastąp te linki swoimi rzeczywistymi adresami URL do plików CSV na GitHubie
 GITHUB_URLS = [
-    "https://github.com/bchckbiz/valuebet-bot/blob/main/prognozy_kolejka_2026-11-06.csv",
-    "https://github.com/bchckbiz/valuebet-bot/blob/main/prognozy_kolejka_2026-11-20.csv",
-    "https://github.com/bchckbiz/valuebet-bot/blob/main/prognozy_kolejka_2026-11-27.csv",
-    # ... dodaj pozostałe archiwalne kolejki
-    "https://github.com/bchckbiz/valuebet-bot/blob/main/prognozy_kolejka_2026-12-04.csv" 
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
 ]
 
 # Dla celów demonstracyjnych użyjemy pustego DataFrame'u, jeśli URL-e nie są zdefiniowane
