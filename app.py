@@ -40,7 +40,7 @@ GITHUB_URLS = [
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-12-04.csv"
 ]
 
 df_all = load_data(GITHUB_URLS)
