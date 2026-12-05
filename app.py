@@ -11,9 +11,7 @@ st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout
 st.title("📈 ValueBet Bot - Analityka & Typy (v2.4)")
 
 # --- POBIERANIE DANYCH Z GITHUBA ---
-# W praktyce podmieniłbyś te URL-e na linki 'raw' ze swojego repozytorium
-# Np. "https://raw.githubusercontent.com/TwojLogin/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
-@st.cache_data(ttl=3600) # Cache'owanie danych na godzinę, żeby nie obciążać GitHuba
+@st.cache_data(ttl=3600) # Cache'owanie danych na godzinę
 def load_data(urls):
     df_list = []
     for url in urls:
@@ -33,30 +31,46 @@ def load_data(urls):
         return pd.concat(df_list, ignore_index=True)
     return pd.DataFrame()
 
-# Zastąp te linki swoimi rzeczywistymi adresami URL do plików CSV na GitHubie
 GITHUB_URLS = [
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-06.csv?token=GHSAT0AAAAAAETE2SFS3GF7HHZOTXZQYWCG2YT7BAQ",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-20.csv?token=GHSAT0AAAAAAETE2SFSZTTMZ25ALPE6T4IG2YT7ARA",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-27.csv?token=GHSAT0AAAAAAETE2SFT5UAKIDB6ALRWZAOE2YT676A",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-12-04.csv?token=GHSAT0AAAAAAETE2SFSZKC5XT34SK5BVFX62YT663Q"
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-09-18.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-09.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-16.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-23.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-30.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
 ]
 
-# Dla celów demonstracyjnych użyjemy pustego DataFrame'u, jeśli URL-e nie są zdefiniowane
-df_all = pd.DataFrame() 
-df_all = load_data(GITHUB_URLS) # Odkomentuj to, gdy podmienisz linki
+df_all = load_data(GITHUB_URLS)
 
 # --- OBLICZENIA I PRZETWARZANIE ---
 if not df_all.empty:
+    
+    # Dodanie brakującej kolumny dla starych plików v1.x (przed integracją D1/F1)
+    if 'Tryb_Ligi' not in df_all.columns:
+        df_all['Tryb_Ligi'] = 'Aktywna'
+    else:
+        df_all['Tryb_Ligi'] = df_all['Tryb_Ligi'].fillna('Aktywna')
+
     # Filtrujemy tylko aktywne typy (odrzucamy te bez zaleconego typu i tryb Shadow)
     df_active = df_all[(~df_all['Zalecany_Typ'].astype(str).str.startswith('Brak')) & (df_all['Tryb_Ligi'] == 'Aktywna')].copy()
     
+    # Funkcja pomocnicza do bezpiecznego wyciągania kursu (odporna na spacje)
+    def get_kurs(row):
+        klucz = 'Kurs_' + str(row['Zalecany_Typ']).replace(' ', '')
+        if klucz in row.index:
+            return float(row[klucz]) if pd.notna(row[klucz]) else 0.0
+        return 0.0
+
     # Obliczamy zyski/straty (przykład z podatkiem 12%)
     df_active['Zysk_Netto_12%'] = df_active.apply(
-        lambda row: (row['Kurs_' + row['Zalecany_Typ'].replace(' ','')] * 0.88 - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA' 
+        lambda row: (get_kurs(row) * 0.88 - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA' 
         else (-1 if row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA' else 0), axis=1
     )
     df_active['Zysk_Brutto'] = df_active.apply(
-        lambda row: (row['Kurs_' + row['Zalecany_Typ'].replace(' ','')] - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA' 
+        lambda row: (get_kurs(row) - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA' 
         else (-1 if row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA' else 0), axis=1
     )
 
@@ -77,7 +91,8 @@ if not df_all.empty:
         zysk_calkowity = df_active['Zysk_Netto_12%'].sum()
         st.metric(label="Zysk Netto (1j = 100 zł)", value=f"{zysk_calkowity:.2f} j")
     with col4:
-         st.metric(label="Średni Kurs", value=f"{df_active.apply(lambda row: row['Kurs_' + row['Zalecany_Typ'].replace(' ','')], axis=1).mean():.2f}")
+         sredni_kurs = df_active.apply(get_kurs, axis=1).mean()
+         st.metric(label="Średni Kurs", value=f"{sredni_kurs:.2f}")
 
     st.markdown("---")
 
@@ -110,20 +125,31 @@ if not df_all.empty:
         # Formatujemy tabelę do wyświetlenia
         df_display = df_oczekujace[['Liga', 'Mecz', 'Zalecany_Typ', 'Przewaga_EV']].copy()
         
-        # Ekstrakcja kursów (bo nazwy kolumn są dynamiczne)
+        # Ekstrakcja kursów
         kursy = []
         szanse = []
         buki = []
         for idx, row in df_oczekujace.iterrows():
             typ = row['Zalecany_Typ']
-            kursy.append(row['Kurs_' + typ.replace(' ','')])
-            szanse.append(f"{row['Szansa_' + typ.replace(' ','')] * 100:.1f}%")
-            buki.append(row['Buk_' + typ.replace(' ','')])
+            kursy.append(get_kurs(row))
+            klucz_szansa = 'Szansa_' + typ.replace(' ','')
+            
+            # Zabezpieczenie na wypadek braku kolumny ze szansą
+            if klucz_szansa in row.index and pd.notna(row[klucz_szansa]):
+                szanse.append(f"{float(row[klucz_szansa]) * 100:.1f}%")
+            else:
+                szanse.append("Brak")
+                
+            klucz_buk = 'Buk_' + typ.replace(' ','')
+            if klucz_buk in row.index:
+                buki.append(row[klucz_buk])
+            else:
+                buki.append("-")
             
         df_display['Kurs'] = kursy
         df_display['Bukmacher'] = buki
         df_display['Szansa Modelu'] = szanse
-        df_display['EV'] = df_display['Przewaga_EV'].apply(lambda ev: f"+{ev*100:.2f}%")
+        df_display['EV'] = df_display['Przewaga_EV'].apply(lambda ev: f"+{ev*100:.2f}%" if pd.notna(ev) else "")
         
         # Zmiana kolejności i nazw kolumn
         df_display = df_display[['Liga', 'Mecz', 'Zalecany_Typ', 'Kurs', 'Bukmacher', 'Szansa Modelu', 'EV']]
