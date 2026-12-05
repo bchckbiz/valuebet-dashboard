@@ -35,10 +35,10 @@ def load_data(urls):
 
 # Zastąp te linki swoimi rzeczywistymi adresami URL do plików CSV na GitHubie
 GITHUB_URLS = [
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-06.csv?token=GHSAT0AAAAAAETE2SFS3GF7HHZOTXZQYWCG2YT7BAQ",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-20.csv?token=GHSAT0AAAAAAETE2SFSZTTMZ25ALPE6T4IG2YT7ARA",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-11-27.csv?token=GHSAT0AAAAAAETE2SFT5UAKIDB6ALRWZAOE2YT676A",
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-12-04.csv?token=GHSAT0AAAAAAETE2SFSZKC5XT34SK5BVFX62YT663Q"
 ]
 
 # Dla celów demonstracyjnych użyjemy pustego DataFrame'u, jeśli URL-e nie są zdefiniowane
