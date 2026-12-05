@@ -17,6 +17,10 @@ def load_data(urls):
     for url in urls:
         try:
             req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            # Jeśli podałeś token w ustawieniach Streamlit, skrypt użyje go do otwarcia kłódki:
+            if "github_token" in st.secrets:
+                req.add_header("Authorization", f"token {st.secrets['github_token']}")
+                
             response = urllib.request.urlopen(req)
             csv_data = response.read().decode('utf-8')
             df = pd.read_csv(StringIO(csv_data), sep=';', decimal=',')
@@ -40,7 +44,7 @@ GITHUB_URLS = [
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
     "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/refs/heads/main/prognozy_kolejka_2026-12-04.csv"
+    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv"
 ]
 
 df_all = load_data(GITHUB_URLS)
