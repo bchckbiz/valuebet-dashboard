@@ -9,6 +9,49 @@ import plotly.express as px
 st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout="wide")
 st.title("📈 ValueBet Bot - Analityka & Typy (v2.4)")
 
+st.markdown(
+    "Zautomatyzowany silnik analityczny oparty na matematyce (**Dixon-Coles + xG + Time Decay**), "
+    "który wyszukuje rynkowe nieefektywności (*Value Bets*) w topowych ligach europejskich. "
+    "**100% transparentności** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
+)
+
+with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
+    col_m1, col_m2, col_m3 = st.columns(3)
+
+    with col_m1:
+        st.markdown("### 🎯 Nasza Misja")
+        st.markdown(
+            "Koniec z „typowaniem na czuja” i kasowaniem przegranych kuponów. "
+            "Budujemy w pełni jawny, oparty na danych system, w którym każda predykcja trafia do "
+            "archiwum przed pierwszym gwizdkiem. Jakość modelu weryfikujemy nie tylko przez **Yield**, "
+            "ale przede wszystkim przez **CLV (Closing Line Value)** — jedyny obiektywny dowód na to, "
+            "że algorytm regularnie bije rynek."
+        )
+
+    with col_m2:
+        st.markdown("### ⚙️ Jak działa silnik (v2.4)")
+        st.markdown(
+            "- **Dane:** Łączy rzeczywiste wyniki z **Expected Goals (xG)** oraz wagą czasową (**Time Decay**).\n"
+            "- **Model:** Wylicza realne prawdopodobieństwa zmodyfikowanym rozkładem **Dixona-Colesa**.\n"
+            "- **Selekcja:** Porównuje model z kursami rynkowymi i wybiera wyłącznie zakłady z dodatnią "
+            "wartością oczekiwaną (**EV**), z wliczonym polskim podatkiem 12%."
+        )
+
+    with col_m3:
+        st.markdown("### 🗺️ Plan Rozwoju")
+        st.markdown(
+            "- **Etap 1 (Gotowe):** Pełna automatyzacja dla Anglii, Hiszpanii i Włoch + live dashboard z CLV.\n"
+            "- **Etap 2 (W trakcie):** Zbieranie próby w trybie *Shadow* dla Niemiec (D1) i Francji (F1) przed ich aktywacją.\n"
+            "- **Etap 3 (Wkrótce):** Rozszerzenie o kolejne rynki, alerty w czasie rzeczywistym i start strefy dla subskrybentów."
+        )
+
+    st.caption(
+        "⚠️ *Nota: Projekt ma charakter analityczno-badawczy i nie stanowi porady inwestycyjnej. "
+        "Zakłady bukmacherskie wiążą się z ryzykiem utraty kapitału — graj odpowiedzialnie (18+).*"
+    )
+
+st.markdown("---")
+
 # --- KONFIGURACJA REPOZYTORIUM GITHUB ---
 REPO_OWNER = "bchckbiz"
 REPO_NAME = "valuebet-bot"
