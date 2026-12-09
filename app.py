@@ -15,7 +15,7 @@ st.markdown(
     "**100% transparentności** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
 )
 
-with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
+with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=True):
     col_m1, col_m2, col_m3 = st.columns(3)
 
     with col_m1:
