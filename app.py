@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import urllib.request
+import json
 from io import StringIO
 import plotly.express as px
 
@@ -8,7 +9,12 @@ import plotly.express as px
 st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout="wide")
 st.title("📈 ValueBet Bot - Analityka & Typy (v2.4)")
 
-# --- PANEL BOCZNY (FILTRY) ---
+# --- KONFIGURACJA REPOZYTORIUM GITHUB ---
+REPO_OWNER = "bchckbiz"
+REPO_NAME = "valuebet-bot"
+REPO_BRANCH = "main"
+
+# --- PANEL BOCZNY (FILTRY I ODŚWIEŻANIE) ---
 st.sidebar.header("⚙️ Filtry Analityczne")
 min_ev_pct = st.sidebar.slider(
     "Minimalny próg EV (%)",
@@ -20,45 +26,63 @@ min_ev_pct = st.sidebar.slider(
 )
 min_ev = min_ev_pct / 100.0
 
+if st.sidebar.button("🔄 Odśwież dane z GitHuba"):
+    st.cache_data.clear()
+    st.rerun()
+
 st.sidebar.markdown("---")
-st.sidebar.caption("Dane pobierane automatycznie z repozytorium GitHub (odświeżanie co 1h).")
+st.sidebar.caption("Pełna automatyzacja: dashboard sam wykrywa nowe pliki prognozy_kolejka_*.csv w repozytorium (cache 1h).")
 
-# --- POBIERANIE DANYCH Z GITHUBA ---
+# --- AUTOMATYCZNE POBIERANIE DANYCH PRZEZ GITHUB API ---
 @st.cache_data(ttl=3600)
-def load_data(urls):
+def load_all_from_github(owner, repo, branch):
+    headers = {
+        'User-Agent': 'Mozilla/5.0',
+        'Accept': 'application/vnd.github.v3+json'
+    }
+    if "github_token" in st.secrets:
+        headers['Authorization'] = f"token {st.secrets['github_token']}"
+
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/?ref={branch}"
+    
+    try:
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as response:
+            files = json.loads(response.read().decode('utf-8'))
+    except Exception as e:
+        st.error(f"Nie udało się połączyć z GitHub API: {e}")
+        return pd.DataFrame(), []
+
+    # Automatyczne wykrywanie wszystkich plików prognoz
+    csv_files = sorted([
+        f['name'] for f in files
+        if f.get('type') == 'file'
+        and f['name'].startswith('prognozy_kolejka_')
+        and f['name'].endswith('.csv')
+    ])
+
     df_list = []
-    for url in urls:
+    for filename in csv_files:
+        raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{filename}"
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-            if "github_token" in st.secrets:
-                req.add_header("Authorization", f"token {st.secrets['github_token']}")
-            response = urllib.request.urlopen(req)
-            csv_data = response.read().decode('utf-8')
-            df = pd.read_csv(StringIO(csv_data), sep=';', decimal=',')
-            data_kol = url.split('_')[-1].replace('.csv', '')
-            df['Kolejka'] = data_kol
-            df_list.append(df)
+            req_csv = urllib.request.Request(raw_url, headers=headers)
+            with urllib.request.urlopen(req_csv, timeout=10) as resp_csv:
+                csv_data = resp_csv.read().decode('utf-8')
+                df = pd.read_csv(StringIO(csv_data), sep=';', decimal=',')
+                data_kol = filename.replace('prognozy_kolejka_', '').replace('.csv', '')
+                df['Kolejka'] = data_kol
+                df_list.append(df)
         except Exception as e:
-            st.warning(f"Nie udało się pobrać pliku: {url.split('/')[-1]} ({e})")
-            
+            st.warning(f"Pominięto plik {filename} (błąd odczytu: {e})")
+
     if df_list:
-        return pd.concat(df_list, ignore_index=True)
-    return pd.DataFrame()
+        return pd.concat(df_list, ignore_index=True), csv_files
+    return pd.DataFrame(), csv_files
 
-GITHUB_URLS = [
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-09-18.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-09.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-16.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-23.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-10-30.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-06.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-20.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-11-27.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-04.csv",
-    "https://raw.githubusercontent.com/bchckbiz/valuebet-bot/main/prognozy_kolejka_2026-12-11.csv"
-]
+df_all, loaded_files = load_all_from_github(REPO_OWNER, REPO_NAME, REPO_BRANCH)
 
-df_all = load_data(GITHUB_URLS)
+if loaded_files:
+    st.sidebar.success(f"Załadowano automatycznie: {len(loaded_files)} kolejek")
 
 # --- FUNKCJE POMOCNICZE ---
 def get_kurs(row):
@@ -206,4 +230,4 @@ if not df_all.empty:
         st.caption("Tryb testowy – typy zbierane w tle bez wysyłki na Telegram. Służą do weryfikacji CLV i Yield przed aktywacją.")
         render_dashboard_tab(df_shadow, "Tryb Shadow")
 else:
-    st.warning("Nie udało się wczytać żadnych danych. Sprawdź konfigurację GITHUB_URLS oraz token w Streamlit Secrets.")
+    st.warning("Nie udało się wczytać żadnych danych. Sprawdź token w Streamlit Secrets oraz nazwę repozytorium.")
