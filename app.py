@@ -9,13 +9,14 @@ import plotly.express as px
 st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout="wide")
 st.title("📈 ValueBet Bot - Analityka & Typy (v2.4)")
 
+# --- OPIS PROJEKTU (MISJA, METODOLOGIA, ROADMAPA) ---
 st.markdown(
     "Zautomatyzowany silnik analityczny oparty na matematyce (**Dixon-Coles + xG + Time Decay**), "
     "który wyszukuje rynkowe nieefektywności (*Value Bets*) w topowych ligach europejskich. "
     "**100% transparentności** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
 )
 
-with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=True):
+with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
     col_m1, col_m2, col_m3 = st.columns(3)
 
     with col_m1:
@@ -96,7 +97,6 @@ def load_all_from_github(owner, repo, branch):
         st.error(f"Nie udało się połączyć z GitHub API: {e}")
         return pd.DataFrame(), []
 
-    # Automatyczne wykrywanie wszystkich plików prognoz
     csv_files = sorted([
         f['name'] for f in files
         if f.get('type') == 'file'
@@ -220,7 +220,12 @@ def render_dashboard_tab(df_subset, label_prefix):
     df_oczekujace = df_sub[df_sub['Status'] == 'Oczekuje'].copy()
     
     if not df_oczekujace.empty:
-        df_display = df_oczekujace[['Kolejka', 'Liga', 'Mecz', 'Zalecany_Typ', 'Przewaga_EV']].copy()
+        if 'Data_Meczu' in df_oczekujace.columns:
+            df_oczekujace['Data_Wyswietlana'] = df_oczekujace['Data_Meczu'].fillna(df_oczekujace['Kolejka'])
+        else:
+            df_oczekujace['Data_Wyswietlana'] = df_oczekujace['Kolejka']
+
+        df_display = df_oczekujace[['Data_Wyswietlana', 'Liga', 'Mecz', 'Zalecany_Typ', 'Przewaga_EV']].copy()
         kursy, szanse, buki = [], [], []
         for _, row in df_oczekujace.iterrows():
             typ = str(row['Zalecany_Typ'])
@@ -240,8 +245,8 @@ def render_dashboard_tab(df_subset, label_prefix):
         df_display['Szansa Modelu'] = szanse
         df_display['EV'] = df_display['Przewaga_EV'].apply(lambda ev: f"+{ev*100:.2f}%" if pd.notna(ev) else "")
         
-        df_display = df_display[['Kolejka', 'Liga', 'Mecz', 'Zalecany_Typ', 'Kurs', 'Bukmacher', 'Szansa Modelu', 'EV']]
-        df_display.columns = ['Kolejka', 'Liga', 'Spotkanie', 'Nasz Typ', 'Kurs', 'Bukmacher', 'Szansa', 'Value (EV)']
+        df_display = df_display[['Data_Wyswietlana', 'Liga', 'Mecz', 'Zalecany_Typ', 'Kurs', 'Bukmacher', 'Szansa Modelu', 'EV']]
+        df_display.columns = ['Data meczu', 'Liga', 'Spotkanie', 'Nasz Typ', 'Kurs', 'Bukmacher', 'Szansa', 'Value (EV)']
         st.dataframe(df_display, use_container_width=True, hide_index=True)
     else:
         st.info("Brak oczekujących typów spełniających wybrany próg EV.")
