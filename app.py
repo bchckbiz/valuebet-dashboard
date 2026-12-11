@@ -36,7 +36,8 @@ with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expand
         st.markdown("### ⚙️ Jak działa silnik (v2.4)")
         st.markdown(
             "- **Dane:** Łączy rzeczywiste wyniki z **Expected Goals (xG)** oraz wagą czasową (**Time Decay**).\n"
-            "- **Model:** Wylicza realne prawdopodobieństwa zmodyfikowanym rozkładem **Dixona-Colesa**.\n"
+            "- **Model:** Wylicza realne prawdopodobieństwa zmodyfikowanym rozkładem **Dixona-Colesa** "
+            "z korektą o potwierdzone osłabienia kadrowe.\n"
             "- **Selekcja:** Porównuje model z kursami rynkowymi i wybiera wyłącznie zakłady z dodatnią "
             "wartością oczekiwaną (**EV**), z wliczonym polskim podatkiem 12%."
         )
@@ -45,7 +46,7 @@ with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expand
         st.markdown("### 🗺️ Plan Rozwoju")
         st.markdown(
             "- **Etap 1 (Gotowe):** Pełna automatyzacja dla Anglii, Hiszpanii i Włoch + live dashboard z CLV.\n"
-            "- **Etap 2 (W trakcie):** Zbieranie próby w trybie *Shadow* dla Niemiec (D1) i Francji (F1) przed ich aktywacją.\n"
+            "- **Etap 2 (W trakcie):** Tryb *Shadow* dla Niemiec (D1) i Francji (F1) oraz moduł **Player Props** (statystyki zawodników i korekta kontuzji).\n"
             "- **Etap 3 (Wkrótce):** Rozszerzenie o kolejne rynki, alerty w czasie rzeczywistym i start strefy dla subskrybentów."
         )
 
@@ -56,11 +57,14 @@ with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expand
 
 st.markdown("---")
 
-# --- KONFIGURACJA REPOZYTORIUM GITHUB ---
+# --- KONFIGURACJA REPOZYTORIÓW GITHUB ---
 REPO_OWNER = "bchckbiz"
 REPO_NAME = "valuebet-bot"
 REPO_BRANCH = "main"
 V24_START_DATE = "2026-12-04"
+
+PLAYERS_REPO_NAME = "valuebet-players"
+PLAYERS_REPO_BRANCH = "main"
 
 # --- PANEL BOCZNY (FILTRY) ---
 st.sidebar.header("⚙️ Filtry Analityczne")
@@ -81,31 +85,36 @@ min_ev_pct = st.sidebar.slider(
     max_value=20.0,
     value=5.0,
     step=0.5,
-    help="Filtruje wszystkie wykresy, statystyki i tabele typów według minimalnej przewagi EV."
+    help="Filtruje wykresy, statystyki i tabele typów meczowych według minimalnej przewagi EV."
 )
 min_ev = min_ev_pct / 100.0
 
 st.sidebar.markdown("---")
-st.sidebar.caption("Pełna automatyzacja: dashboard sam wykrywa nowe pliki prognozy_kolejka_*.csv w repozytorium (cache 30 min).")
+st.sidebar.caption("Pełna automatyzacja: dashboard sam wykrywa nowe pliki CSV w obu repozytoriach (cache 30 min).")
 
 # --- AUTOMATYCZNE POBIERANIE DANYCH PRZEZ GITHUB API ---
-@st.cache_data(ttl=1800)
-def load_all_from_github(owner, repo, branch):
+def _get_gh_headers(token_key="github_token"):
     headers = {
         'User-Agent': 'Mozilla/5.0',
         'Accept': 'application/vnd.github.v3+json'
     }
-    if "github_token" in st.secrets:
-        headers['Authorization'] = f"token {st.secrets['github_token']}"
+    token = st.secrets.get(token_key) or st.secrets.get("github_token")
+    if token:
+        headers['Authorization'] = f"token {token}"
+    return headers
 
+
+@st.cache_data(ttl=1800)
+def load_all_from_github(owner, repo, branch):
+    headers = _get_gh_headers("github_token")
     api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/?ref={branch}"
-    
+
     try:
         req = urllib.request.Request(api_url, headers=headers)
         with urllib.request.urlopen(req, timeout=10) as response:
             files = json.loads(response.read().decode('utf-8'))
     except Exception as e:
-        st.error(f"Nie udało się połączyć z GitHub API: {e}")
+        st.error(f"Nie udało się połączyć z GitHub API ({repo}): {e}")
         return pd.DataFrame(), []
 
     csv_files = sorted([
@@ -133,10 +142,70 @@ def load_all_from_github(owner, repo, branch):
         return pd.concat(df_list, ignore_index=True), csv_files
     return pd.DataFrame(), csv_files
 
+
+@st.cache_data(ttl=1800)
+def load_players_data_from_github(owner, repo, branch):
+    headers = _get_gh_headers("players_github_token")
+    api_url = f"https://api.github.com/repos/{owner}/{repo}/contents/?ref={branch}"
+
+    df_player_preds = pd.DataFrame()
+    df_squad_impact = pd.DataFrame()
+    player_files = []
+
+    try:
+        req = urllib.request.Request(api_url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as response:
+            files = json.loads(response.read().decode('utf-8'))
+
+        player_files = sorted([
+            f['name'] for f in files
+            if f.get('type') == 'file'
+            and f['name'].startswith('prognozy_zawodnicy_')
+            and f['name'].endswith('.csv')
+        ])
+
+        p_list = []
+        for filename in player_files:
+            raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{filename}"
+            try:
+                req_csv = urllib.request.Request(raw_url, headers=headers)
+                with urllib.request.urlopen(req_csv, timeout=10) as resp_csv:
+                    csv_data = resp_csv.read().decode('utf-8')
+                    if len(csv_data.strip()) > 5:
+                        df_p = pd.read_csv(StringIO(csv_data), sep=';', decimal=',')
+                        df_p['Plik_Dnia'] = filename.replace('prognozy_zawodnicy_', '').replace('.csv', '')
+                        p_list.append(df_p)
+            except Exception:
+                pass
+
+        if p_list:
+            df_player_preds = pd.concat(p_list, ignore_index=True)
+    except Exception:
+        pass
+
+    # Pobranie raportu osłabień kadrowych data/team_squad_impact.csv
+    impact_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/data/team_squad_impact.csv"
+    try:
+        req_imp = urllib.request.Request(impact_url, headers=headers)
+        with urllib.request.urlopen(req_imp, timeout=10) as resp_imp:
+            imp_text = resp_imp.read().decode('utf-8')
+            if len(imp_text.strip()) > 5:
+                df_squad_impact = pd.read_csv(StringIO(imp_text), sep=';', decimal=',')
+    except Exception:
+        pass
+
+    return df_player_preds, df_squad_impact, player_files
+
+
 df_all, loaded_files = load_all_from_github(REPO_OWNER, REPO_NAME, REPO_BRANCH)
+df_players_all, df_impact_all, loaded_player_files = load_players_data_from_github(
+    REPO_OWNER, PLAYERS_REPO_NAME, PLAYERS_REPO_BRANCH
+)
 
 if loaded_files:
-    st.sidebar.success(f"Załadowano automatycznie: {len(loaded_files)} kolejek")
+    st.sidebar.success(f"Mecze: załadowano {len(loaded_files)} kolejek")
+if loaded_player_files or not df_impact_all.empty:
+    st.sidebar.info(f"Zawodnicy: {len(loaded_player_files)} dni prognoz | {len(df_impact_all)} drużyn w raporcie")
 
 # --- FUNKCJE POMOCNICZE ---
 def get_kurs(row):
@@ -149,6 +218,7 @@ def get_kurs(row):
             return 0.0
     return 0.0
 
+
 def format_wynik(row):
     if 'Gole_Dom' in row.index and 'Gole_Wyjazd' in row.index:
         if pd.notna(row['Gole_Dom']) and pd.notna(row['Gole_Wyjazd']):
@@ -157,6 +227,7 @@ def format_wynik(row):
             except Exception:
                 return "-"
     return "-"
+
 
 def map_rynek(typ):
     t = str(typ).strip()
@@ -167,6 +238,7 @@ def map_rynek(typ):
     elif t in ['1', 'X', '2']:
         return '1X2'
     return t
+
 
 def build_market_comparison_chart(df_settled_priced):
     df_m = df_settled_priced.copy()
@@ -276,6 +348,7 @@ def build_market_comparison_chart(df_settled_priced):
     )
     return fig
 
+
 def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
     if df_subset.empty:
         st.info(f"Brak typów dla widoku '{label_prefix}' przy wybranym progu EV >= {min_ev_pct:.1f}%.")
@@ -309,7 +382,7 @@ def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
 
     df_settled = df_sub[df_sub['Rozliczenie_Kuponu'].isin(['✅ WYGRANA', '❌ PRZEGRANA'])].copy()
     df_settled_priced = df_settled[df_settled['Kurs_Num'] > 1.0].copy()
-    
+
     # --- KARTY ZE WSKAŹNIKAMI (KPI) ---
     col1, col2, col3, col4, col5 = st.columns(5)
     with col1:
@@ -379,7 +452,6 @@ def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
             )
             st.plotly_chart(fig_liga, use_container_width=True)
 
-        # --- WYKRES PORÓWNAWCZY RYNKÓW: ZYSK VS CLV ---
         st.subheader("📊 Porównanie Rynków: Zysk Netto (12%) vs Średnie CLV (Over 2.5, Under 2.5, 1X2)")
         fig_markets = build_market_comparison_chart(df_settled_priced)
         st.plotly_chart(fig_markets, use_container_width=True)
@@ -391,7 +463,7 @@ def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
     # --- TABELA 1: TYPY NA BIEŻĄCĄ KOLEJKĘ (OCZEKUJĄCE) ---
     st.subheader("🗓️ Typy na Bieżącą Kolejkę (Oczekujące)")
     df_oczekujace = df_sub[df_sub['Status'] == 'Oczekuje'].copy()
-    
+
     if not df_oczekujace.empty:
         if 'Data_Meczu' in df_oczekujace.columns:
             df_oczekujace['Data_Wyswietlana'] = df_oczekujace['Data_Meczu'].fillna(df_oczekujace['Kolejka'])
@@ -403,21 +475,21 @@ def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
         for _, row in df_oczekujace.iterrows():
             typ = str(row['Zalecany_Typ'])
             kursy.append(f"{row['Kurs_Num']:.2f}" if row['Kurs_Num'] > 1.0 else "-")
-            
+
             klucz_szansa = 'Szansa_' + typ.replace(' ', '')
             if klucz_szansa in row.index and pd.notna(row[klucz_szansa]):
                 szanse.append(f"{float(row[klucz_szansa]) * 100:.1f}%")
             else:
                 szanse.append("Brak")
-                
+
             klucz_buk = 'Buk_' + typ.replace(' ', '')
             buki.append(row[klucz_buk] if klucz_buk in row.index and pd.notna(row[klucz_buk]) else "-")
-            
+
         df_display['Kurs'] = kursy
         df_display['Bukmacher'] = buki
         df_display['Szansa Modelu'] = szanse
         df_display['EV'] = df_display['Przewaga_EV'].apply(lambda ev: f"+{ev*100:.2f}%" if pd.notna(ev) else "")
-        
+
         df_display = df_display[['Data_Wyswietlana', 'Liga', 'Mecz', 'Zalecany_Typ', 'Kurs', 'Bukmacher', 'Szansa Modelu', 'EV']]
         df_display.columns = ['Data meczu', 'Liga', 'Spotkanie', 'Nasz Typ', 'Kurs', 'Bukmacher', 'Szansa', 'Value (EV)']
         st.dataframe(df_display, use_container_width=True, hide_index=True)
@@ -484,7 +556,141 @@ def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
     else:
         st.info("Brak rozliczonych typów historycznych spełniających wybrany próg EV.")
 
+
+def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.DataFrame):
+    st.caption(
+        "Moduł Player Props & Symbiozy Kadrowej (`valuebet-players`): wyceny na potwierdzonych składach wyjściowych "
+        "(okno T-65m → T-10m) oraz raport kontuzji korygujący parametry λ w głównym silniku meczowym."
+    )
+
+    # --- KPI MODUŁU ZAWODNIKÓW ---
+    p_total = len(df_players) if not df_players.empty else 0
+    p_settled = df_players[df_players['Status'] == 'Rozegrany'].copy() if (not df_players.empty and 'Status' in df_players.columns) else pd.DataFrame()
+    p_wins = len(p_settled[p_settled['Rozliczenie'] == '✅ WYGRANA']) if not p_settled.empty else 0
+    p_losses = len(p_settled[p_settled['Rozliczenie'] == '❌ PRZEGRANA']) if not p_settled.empty else 0
+    p_graded = p_wins + p_losses
+    p_wr = (p_wins / p_graded * 100.0) if p_graded > 0 else 0.0
+
+    weakened_teams = 0
+    if not df_impact.empty and 'korekta_lambda_att' in df_impact.columns:
+        att_s = pd.to_numeric(df_impact['korekta_lambda_att'], errors='coerce').fillna(1.0)
+        def_s = pd.to_numeric(df_impact['korekta_lambda_def_rywala'], errors='coerce').fillna(1.0)
+        weakened_teams = int(((att_s < 1.0) | (def_s > 1.0)).sum())
+
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.metric(label="Prognozy Zawodników (Shadow)", value=p_total)
+    with k2:
+        st.metric(label="Skuteczność Player Props", value=f"{p_wr:.1f}%", delta=f"{p_wins}/{p_graded} rozl.")
+    with k3:
+        p_pending = len(df_players[df_players['Status'] == 'Oczekuje']) if (not df_players.empty and 'Status' in df_players.columns) else 0
+        st.metric(label="Oczekujące na mecz", value=p_pending)
+    with k4:
+        st.metric(label="Drużyny z korektą kontuzji", value=weakened_teams, delta=f"z {len(df_impact)} monitorowanych")
+
+    st.markdown("---")
+
+    # --- SEKCJA 1: PROGNOZY ZAWODNIKÓW (OCZEKUJĄCE I ROZLICZONE) ---
+    st.subheader("🎯 Prognozy Statystyk Zawodników (Faule & Celne Strzały)")
+    if not df_players.empty:
+        df_p_disp = df_players.copy()
+        if 'Data_Meczu' in df_p_disp.columns:
+            df_p_disp = df_p_disp.sort_values(by=['Status', 'Data_Meczu'], ascending=[True, False])
+
+        cols_map = {
+            'Data_Meczu': 'Data meczu',
+            'Liga': 'Liga',
+            'Mecz': 'Spotkanie',
+            'Druzyna': 'Drużyna',
+            'Zawodnik': 'Zawodnik',
+            'Pozycja': 'Poz.',
+            'xMins': 'xMins',
+            'Rynek': 'Rynek',
+            'Oczekiwana_Wartosc': 'Projekcja',
+            'Szansa_Modelu': 'Szansa',
+            'Fair_Kurs': 'Fair Kurs',
+            'Bukmacher': 'Źródło kursu',
+            'Rzeczywisty_Wynik': 'Wynik',
+            'Rozliczenie': 'Status'
+        }
+        available_cols = [c for c in cols_map.keys() if c in df_p_disp.columns]
+        df_view = df_p_disp[available_cols].copy()
+
+        if 'Szansa_Modelu' in df_view.columns:
+            df_view['Szansa_Modelu'] = pd.to_numeric(df_view['Szansa_Modelu'], errors='coerce').apply(
+                lambda x: f"{x * 100:.1f}%" if pd.notna(x) else "-"
+            )
+        if 'Rzeczywisty_Wynik' in df_view.columns:
+            df_view['Rzeczywisty_Wynik'] = df_view['Rzeczywisty_Wynik'].apply(
+                lambda x: str(int(float(x))) if pd.notna(x) and str(x).strip() != "" else "-"
+            )
+
+        df_view.columns = [cols_map[c] for c in available_cols]
+        st.dataframe(df_view, use_container_width=True, hide_index=True)
+    else:
+        st.info(
+            "Brak jeszcze zapisanych plików `prognozy_zawodnicy_*.csv` — pierwsze prognozy pojawią się automatycznie "
+            "w oknie 65–10 minut przed pierwszym gwizdkiem po opublikowaniu oficjalnych składów wyjściowych."
+        )
+
+    st.markdown("---")
+
+    # --- SEKCJA 2: RAPORT OSŁABIEŃ KADROWYCH (SYMBIOZA Z VALUEBET-BOT) ---
+    st.subheader("🩺 Raport Osłabień Kadrowych i Korekt λ (Symbioza z Silnikiem Meczowym)")
+    st.caption(
+        "Zestawienie aktualnych kontuzji i zawieszeń połączone z udziałem zawodników w celnych strzałach oraz minutach zespołu. "
+        "Współczynniki `Korekta λ Ataku` i `Korekta λ Obrony Rywala` zasilają bezpośrednio silnik Dixon-Coles."
+    )
+
+    if not df_impact.empty:
+        df_imp = df_impact.copy()
+        df_imp['strata_ofensywna_pct'] = pd.to_numeric(df_imp['strata_ofensywna_pct'], errors='coerce').fillna(0.0)
+        df_imp['strata_defensywna_pct'] = pd.to_numeric(df_imp['strata_defensywna_pct'], errors='coerce').fillna(0.0)
+        df_imp['korekta_lambda_att'] = pd.to_numeric(df_imp['korekta_lambda_att'], errors='coerce').fillna(1.0)
+        df_imp['korekta_lambda_def_rywala'] = pd.to_numeric(df_imp['korekta_lambda_def_rywala'], errors='coerce').fillna(1.0)
+
+        col_f1, col_f2 = st.columns([1, 2])
+        with col_f1:
+            only_weakened = st.checkbox("Pokaż tylko drużyny z aktywną korektą kontuzji", value=True)
+        with col_f2:
+            ligi_avail = ["Wszystkie"] + sorted(df_imp['liga'].dropna().unique().tolist())
+            selected_liga = st.selectbox("Filtruj ligę", options=ligi_avail, index=0)
+
+        if only_weakened:
+            df_imp = df_imp[(df_imp['korekta_lambda_att'] < 1.0) | (df_imp['korekta_lambda_def_rywala'] > 1.0)]
+        if selected_liga != "Wszystkie":
+            df_imp = df_imp[df_imp['liga'] == selected_liga]
+
+        df_imp = df_imp.sort_values(by=['strata_ofensywna_pct', 'strata_defensywna_pct'], ascending=False)
+
+        if not df_imp.empty:
+            df_imp_disp = pd.DataFrame({
+                'Aktualizacja': df_imp['data_aktualizacji'],
+                'Liga': df_imp['liga'],
+                'Drużyna': df_imp['druzyna'],
+                'Brakujący kluczowi gracze': df_imp['brakujacy_kluczowi'],
+                'Strata ataku (%)': df_imp['strata_ofensywna_pct'].apply(lambda v: f"{v:.1f}%"),
+                'Strata obrony (%)': df_imp['strata_defensywna_pct'].apply(lambda v: f"{v:.1f}%"),
+                'Korekta λ Ataku': df_imp['korekta_lambda_att'].apply(lambda v: f"×{v:.3f}"),
+                'Korekta λ Obrony Rywala': df_imp['korekta_lambda_def_rywala'].apply(lambda v: f"×{v:.3f}")
+            })
+            st.dataframe(df_imp_disp, use_container_width=True, hide_index=True)
+        else:
+            st.success("Brak istotnych osłabień kadrowych spełniających wybrane filtry.")
+    else:
+        st.info(
+            "Nie udało się wczytać pliku `data/team_squad_impact.csv` z repozytorium `valuebet-players`. "
+            "Jeśli repozytorium jest prywatne, dodaj w Streamlit Secrets klucz `players_github_token` (token Read-only dla `valuebet-players`)."
+        )
+
+
 # --- GŁÓWNE PRZETWARZANIE ---
+tab1, tab2, tab3 = st.tabs([
+    "🏆 Ligi Aktywne (Anglia, Hiszpania, Włochy)",
+    "👻 Tryb Shadow (Niemcy & Francja)",
+    "🏃 Statystyki Zawodników & Kontuzje"
+])
+
 if not df_all.empty:
     if 'Tryb_Ligi' not in df_all.columns:
         df_all['Tryb_Ligi'] = 'Aktywna'
@@ -499,7 +705,6 @@ if not df_all.empty:
     else:
         df_filtered_engine = df_all.copy()
 
-    # Wspólny filtr bazowy (tylko mecze z typem + wybrany suwakiem próg EV)
     df_valid = df_filtered_engine[
         (~df_filtered_engine['Zalecany_Typ'].astype(str).str.startswith('Brak')) &
         (df_filtered_engine['Przewaga_EV'] >= min_ev)
@@ -508,8 +713,6 @@ if not df_all.empty:
     df_aktywne = df_valid[df_valid['Tryb_Ligi'] == 'Aktywna']
     df_shadow = df_valid[df_valid['Tryb_Ligi'] == 'Shadow']
 
-    tab1, tab2 = st.tabs(["🏆 Ligi Aktywne (Anglia, Hiszpania, Włochy)", "👻 Tryb Shadow (Niemcy & Francja)"])
-
     with tab1:
         render_dashboard_tab(df_aktywne, "Ligi Aktywne", is_v24_only)
 
@@ -517,4 +720,10 @@ if not df_all.empty:
         st.caption("Tryb testowy – typy zbierane w tle bez wysyłki na Telegram. Służą do weryfikacji CLV i Yield przed aktywacją.")
         render_dashboard_tab(df_shadow, "Tryb Shadow", is_v24_only)
 else:
-    st.warning("Nie udało się wczytać żadnych danych. Sprawdź token w Streamlit Secrets oraz nazwę repozytorium.")
+    with tab1:
+        st.warning("Nie udało się wczytać danych z `valuebet-bot`. Sprawdź `github_token` w Streamlit Secrets.")
+    with tab2:
+        st.warning("Brak danych z `valuebet-bot`.")
+
+with tab3:
+    render_players_and_injuries_tab(df_players_all, df_impact_all)
