@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import numpy as np
 import urllib.request
 import json
 from io import StringIO
@@ -128,7 +129,8 @@ def get_kurs(row):
     klucz = 'Kurs_' + str(row['Zalecany_Typ']).replace(' ', '')
     if klucz in row.index and pd.notna(row[klucz]):
         try:
-            return float(row[klucz])
+            val = float(row[klucz])
+            return val if val > 1.0 else 0.0
         except Exception:
             return 0.0
     return 0.0
@@ -148,19 +150,35 @@ def render_dashboard_tab(df_subset, label_prefix):
         return
 
     df_sub = df_subset.copy()
+    df_sub['Kurs_Num'] = df_sub.apply(get_kurs, axis=1)
 
-    # Obliczanie zysków/strat
-    df_sub['Zysk_Netto_12%'] = df_sub.apply(
-        lambda row: (get_kurs(row) * 0.88 - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA'
-        else (-1 if row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA' else 0), axis=1
-    )
-    df_sub['Zysk_Brutto'] = df_sub.apply(
-        lambda row: (get_kurs(row) - 1) if row['Rozliczenie_Kuponu'] == '✅ WYGRANA'
-        else (-1 if row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA' else 0), axis=1
-    )
+    # Obliczanie zysków/strat wyłącznie dla pozycji posiadających zapisany kurs (> 1.0)
+    def calc_netto(row):
+        kurs = row['Kurs_Num']
+        if kurs <= 1.0:
+            return np.nan
+        if row['Rozliczenie_Kuponu'] == '✅ WYGRANA':
+            return kurs * 0.88 - 1.0
+        elif row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA':
+            return -1.0
+        return np.nan
 
-    # Tylko rozliczone mecze do statystyk zysku i krzywej kapitału
+    def calc_brutto(row):
+        kurs = row['Kurs_Num']
+        if kurs <= 1.0:
+            return np.nan
+        if row['Rozliczenie_Kuponu'] == '✅ WYGRANA':
+            return kurs - 1.0
+        elif row['Rozliczenie_Kuponu'] == '❌ PRZEGRANA':
+            return -1.0
+        return np.nan
+
+    df_sub['Zysk_Netto_12%'] = df_sub.apply(calc_netto, axis=1)
+    df_sub['Zysk_Brutto'] = df_sub.apply(calc_brutto, axis=1)
+
+    # Rozliczone mecze ogółem oraz rozliczone mecze z pełnym zapisem kursu
     df_settled = df_sub[df_sub['Rozliczenie_Kuponu'].isin(['✅ WYGRANA', '❌ PRZEGRANA'])].copy()
+    df_settled_priced = df_settled[df_settled['Kurs_Num'] > 1.0].copy()
     
     # --- KARTY ZE WSKAŹNIKAMI (KPI) ---
     col1, col2, col3, col4, col5 = st.columns(5)
@@ -172,11 +190,13 @@ def render_dashboard_tab(df_subset, label_prefix):
         skutecznosc = (trafione / rozliczone * 100) if rozliczone > 0 else 0.0
         st.metric(label="Skuteczność", value=f"{skutecznosc:.1f}%", delta=f"{trafione}/{rozliczone} rozl.")
     with col3:
-        zysk_netto = df_settled['Zysk_Netto_12%'].sum()
-        yield_netto = (zysk_netto / rozliczone * 100) if rozliczone > 0 else 0.0
+        zysk_netto = df_settled_priced['Zysk_Netto_12%'].sum() if not df_settled_priced.empty else 0.0
+        rozl_z_kursem = len(df_settled_priced)
+        yield_netto = (zysk_netto / rozl_z_kursem * 100) if rozl_z_kursem > 0 else 0.0
         st.metric(label="Zysk Netto (12%)", value=f"{zysk_netto:+.2f} j", delta=f"Yield {yield_netto:+.1f}%")
     with col4:
-        sredni_kurs = df_sub.apply(get_kurs, axis=1).mean()
+        valid_odds = df_sub[df_sub['Kurs_Num'] > 1.0]['Kurs_Num']
+        sredni_kurs = valid_odds.mean() if not valid_odds.empty else 0.0
         st.metric(label="Średni Kurs", value=f"{sredni_kurs:.2f}")
     with col5:
         if 'CLV' in df_sub.columns:
@@ -192,15 +212,15 @@ def render_dashboard_tab(df_subset, label_prefix):
     st.markdown("---")
 
     # --- WYKRESY (Plotly) ---
-    if not df_settled.empty:
+    if not df_settled_priced.empty:
         st.info(
-            "ℹ️ **Ewolucja modelu i kontekst wykresów:** Pierwsze kolejki w archiwum (wrzesień–listopad) pochodzą ze starszych "
-            "wersji silnika (**v1.0–v2.3**), które działały bez danych **xG**, z niższym progiem EV oraz bez pomiaru **CLV** — "
-            "stąd wyższa zmienność na początku wykresu. Od kolejki **2026-12-04** pracuje obecny silnik **v2.4** "
-            "(xG + Time Decay + filtr `MIN_EV = 5%` pod marże polskich bukmacherów)."
+            "ℹ️ **Ewolucja modelu i kontekst wykresów:** Pierwsze kolejki w archiwum (wrzesień–październik) pochodzą ze starszej "
+            "wersji silnika (**v1.0–v2.2**), która działała bez danych **xG** oraz bez zapisu kolumny kursów dla rynku `Under 2.5` "
+            "(dlatego starsze pozycje `Under 2.5` bez zapisanego kursu są wyłączone z krzywej kapitału, aby nie zniekształcać bilansu). "
+            "Od kolejki **2026-12-04** pracuje obecny silnik **v2.4** (xG + Time Decay + filtr `MIN_EV = 5%`)."
         )
 
-        zysk_kolejka = df_settled.groupby('Kolejka')[['Zysk_Brutto', 'Zysk_Netto_12%']].sum().reset_index()
+        zysk_kolejka = df_settled_priced.groupby('Kolejka')[['Zysk_Brutto', 'Zysk_Netto_12%']].sum().reset_index()
         zysk_kolejka = zysk_kolejka.sort_values('Kolejka')
         zysk_kolejka['Zysk_Skumulowany_Netto'] = zysk_kolejka['Zysk_Netto_12%'].cumsum()
 
@@ -216,14 +236,14 @@ def render_dashboard_tab(df_subset, label_prefix):
 
         with c2:
             st.subheader("Zysk z podziałem na Ligi")
-            zysk_liga = df_settled.groupby('Liga')['Zysk_Netto_12%'].sum().reset_index()
+            zysk_liga = df_settled_priced.groupby('Liga')['Zysk_Netto_12%'].sum().reset_index()
             fig_liga = px.bar(
                 zysk_liga, x="Liga", y="Zysk_Netto_12%", color="Liga",
                 title="Profit Netto na Ligę (j)", text_auto='.2f'
             )
             st.plotly_chart(fig_liga, use_container_width=True)
     else:
-        st.info("Brak rozliczonych typów do wygenerowania wykresów.")
+        st.info("Brak rozliczonych typów z zapisanym kursem do wygenerowania wykresów.")
 
     st.markdown("---")
 
@@ -241,7 +261,7 @@ def render_dashboard_tab(df_subset, label_prefix):
         kursy, szanse, buki = [], [], []
         for _, row in df_oczekujace.iterrows():
             typ = str(row['Zalecany_Typ'])
-            kursy.append(get_kurs(row))
+            kursy.append(f"{row['Kurs_Num']:.2f}" if row['Kurs_Num'] > 1.0 else "-")
             
             klucz_szansa = 'Szansa_' + typ.replace(' ', '')
             if klucz_szansa in row.index and pd.notna(row[klucz_szansa]):
@@ -268,7 +288,7 @@ def render_dashboard_tab(df_subset, label_prefix):
     # --- TABELA 2: HISTORYCZNE TYPY I WYNIKI (ROZLICZONE) ---
     st.subheader("📜 Archiwum i Historia Rozliczonych Typów")
     st.caption(
-        "Pełny, nieedytowany rejestr wszystkich rozliczonych predykcji — od pierwszych testów silnika (v1.0–v2.3) "
+        "Pełny, nieedytowany rejestr wszystkich rozliczonych predykcji — od pierwszych testów silnika (v1.0–v2.2) "
         "po najnowsze kolejki na modelu v2.4 (sortowanie od najnowszych)."
     )
 
@@ -283,7 +303,8 @@ def render_dashboard_tab(df_subset, label_prefix):
         kursy_h, buki_h, wyniki_h, clv_h, bilans_h = [], [], [], [], []
         for _, row in df_hist.iterrows():
             typ = str(row['Zalecany_Typ'])
-            kursy_h.append(get_kurs(row))
+            kurs_val = row['Kurs_Num']
+            kursy_h.append(f"{kurs_val:.2f}" if kurs_val > 1.0 else "Brak (v1.0)")
 
             klucz_buk = 'Buk_' + typ.replace(' ', '')
             buki_h.append(row[klucz_buk] if klucz_buk in row.index and pd.notna(row[klucz_buk]) else "-")
@@ -299,7 +320,10 @@ def render_dashboard_tab(df_subset, label_prefix):
             else:
                 clv_h.append("-")
 
-            bilans_h.append(f"{row['Zysk_Netto_12%']:+.2f} j")
+            if kurs_val > 1.0 and pd.notna(row['Zysk_Netto_12%']):
+                bilans_h.append(f"{row['Zysk_Netto_12%']:+.2f} j")
+            else:
+                bilans_h.append("Brak kursu")
 
         df_hist_display = pd.DataFrame({
             'Data / Kolejka': df_hist['Data_Wyswietlana'],
