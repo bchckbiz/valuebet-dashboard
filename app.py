@@ -13,7 +13,7 @@ st.title("📈 ValueBet Bot - Analityka & Typy (v2.4)")
 st.markdown(
     "Zautomatyzowany silnik analityczny oparty na matematyce (**Dixon-Coles + xG + Time Decay**), "
     "który wyszukuje rynkowe nieefektywności (*Value Bets*) w topowych ligach europejskich. "
-    "**100% transparentności** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
+    "**Pełna transparentność** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
 )
 
 with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
@@ -58,7 +58,7 @@ REPO_OWNER = "bchckbiz"
 REPO_NAME = "valuebet-bot"
 REPO_BRANCH = "main"
 
-# --- PANEL BOCZNY (FILTRY I ODŚWIEŻANIE) ---
+# --- PANEL BOCZNY (FILTRY) ---
 st.sidebar.header("⚙️ Filtry Analityczne")
 min_ev_pct = st.sidebar.slider(
     "Minimalny próg EV (%)",
@@ -70,15 +70,11 @@ min_ev_pct = st.sidebar.slider(
 )
 min_ev = min_ev_pct / 100.0
 
-if st.sidebar.button("🔄 Odśwież dane z GitHuba"):
-    st.cache_data.clear()
-    st.rerun()
-
 st.sidebar.markdown("---")
-st.sidebar.caption("Pełna automatyzacja: dashboard sam wykrywa nowe pliki prognozy_kolejka_*.csv w repozytorium (cache 1h).")
+st.sidebar.caption("Pełna automatyzacja: dashboard sam wykrywa nowe pliki prognozy_kolejka_*.csv w repozytorium (cache 30 min).")
 
 # --- AUTOMATYCZNE POBIERANIE DANYCH PRZEZ GITHUB API ---
-@st.cache_data(ttl=3600)
+@st.cache_data(ttl=1800)
 def load_all_from_github(owner, repo, branch):
     headers = {
         'User-Agent': 'Mozilla/5.0',
