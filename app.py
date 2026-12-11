@@ -5,6 +5,8 @@ import urllib.request
 import json
 from io import StringIO
 import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
 # --- KONFIGURACJA STRONY ---
 st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout="wide")
@@ -58,9 +60,21 @@ st.markdown("---")
 REPO_OWNER = "bchckbiz"
 REPO_NAME = "valuebet-bot"
 REPO_BRANCH = "main"
+V24_START_DATE = "2026-12-04"
 
 # --- PANEL BOCZNY (FILTRY) ---
 st.sidebar.header("⚙️ Filtry Analityczne")
+
+engine_filter = st.sidebar.radio(
+    "Wersja silnika modelu",
+    options=[
+        "Wszystkie kolejki (v1.0–v2.4)",
+        "Tylko silnik v2.4 (z xG, od 2026-12-04)"
+    ],
+    index=0,
+    help="Przełącza widok między pełnym archiwum historycznym a wyłącznie najnowszą generacją modelu v2.4 (xG + Time Decay)."
+)
+
 min_ev_pct = st.sidebar.slider(
     "Minimalny próg EV (%)",
     min_value=0.0,
@@ -144,7 +158,125 @@ def format_wynik(row):
                 return "-"
     return "-"
 
-def render_dashboard_tab(df_subset, label_prefix):
+def map_rynek(typ):
+    t = str(typ).strip()
+    if t == 'Over 2.5':
+        return 'Over 2.5'
+    elif t == 'Under 2.5':
+        return 'Under 2.5'
+    elif t in ['1', 'X', '2']:
+        return '1X2'
+    return t
+
+def build_market_comparison_chart(df_settled_priced):
+    df_m = df_settled_priced.copy()
+    df_m['Rynek'] = df_m['Zalecany_Typ'].apply(map_rynek)
+    df_m['CLV_Num'] = pd.to_numeric(df_m['CLV'], errors='coerce') if 'CLV' in df_m.columns else np.nan
+
+    markets_order = ['Over 2.5', 'Under 2.5', '1X2']
+    rows = []
+    for m in markets_order:
+        sub = df_m[df_m['Rynek'] == m]
+        n = len(sub)
+        if n > 0:
+            wins = (sub['Rozliczenie_Kuponu'] == '✅ WYGRANA').sum()
+            wr = wins / n * 100.0
+            zysk_netto = sub['Zysk_Netto_12%'].sum()
+            zysk_brutto = sub['Zysk_Brutto'].sum()
+            clv_valid = sub['CLV_Num'].dropna()
+            avg_clv = clv_valid.mean() * 100.0 if not clv_valid.empty else 0.0
+        else:
+            wins, wr, zysk_netto, zysk_brutto, avg_clv = 0, 0.0, 0.0, 0.0, 0.0
+
+        rows.append({
+            'Rynek': m,
+            'Liczba': n,
+            'Wygrane': wins,
+            'Skutecznosc': wr,
+            'Zysk_Netto': zysk_netto,
+            'Zysk_Brutto': zysk_brutto,
+            'Avg_CLV': avg_clv
+        })
+
+    summary_df = pd.DataFrame(rows)
+
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=("Zysk Netto 12% wg Rynku (j)", "Średnie CLV wg Rynku (%)"),
+        horizontal_spacing=0.12
+    )
+
+    colors_zysk = ['#27ae60' if val >= 0 else '#e74c3c' for val in summary_df['Zysk_Netto']]
+    colors_clv = ['#2980b9' if val >= 0 else '#e67e22' for val in summary_df['Avg_CLV']]
+
+    fig.add_trace(
+        go.Bar(
+            x=summary_df['Rynek'],
+            y=summary_df['Zysk_Netto'],
+            marker_color=colors_zysk,
+            text=[f"{v:+.2f} j" if n > 0 else "0.00 j" for v, n in zip(summary_df['Zysk_Netto'], summary_df['Liczba'])],
+            textposition='outside',
+            customdata=np.stack([summary_df['Liczba'], summary_df['Skutecznosc'], summary_df['Zysk_Brutto']], axis=-1),
+            hovertemplate=(
+                "<b>%{x}</b><br>"
+                "Zysk Netto (12%): %{y:+.2f} j<br>"
+                "Zysk Brutto: %{customdata[2]:+.2f} j<br>"
+                "Skuteczność: %{customdata[1]:.1f}% (n=%{customdata[0]})<extra></extra>"
+            ),
+            name="Zysk Netto (j)",
+            showlegend=False
+        ),
+        row=1, col=1
+    )
+
+    fig.add_trace(
+        go.Bar(
+            x=summary_df['Rynek'],
+            y=summary_df['Avg_CLV'],
+            marker_color=colors_clv,
+            text=[f"{v:+.2f}%" if n > 0 else "0.00%" for v, n in zip(summary_df['Avg_CLV'], summary_df['Liczba'])],
+            textposition='outside',
+            customdata=np.stack([summary_df['Liczba'], summary_df['Skutecznosc']], axis=-1),
+            hovertemplate=(
+                "<b>%{x}</b><br>"
+                "Średnie CLV: %{y:+.2f}%<br>"
+                "Liczba typów: %{customdata[0]} (trafione %{customdata[1]:.1f}%)<extra></extra>"
+            ),
+            name="Średnie CLV (%)",
+            showlegend=False
+        ),
+        row=1, col=2
+    )
+
+    fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="gray", row=1, col=1)
+    fig.add_hline(y=0, line_width=1, line_dash="dash", line_color="gray", row=1, col=2)
+
+    max_z = max(summary_df['Zysk_Netto'].max(), 0.5)
+    min_z = min(summary_df['Zysk_Netto'].min(), 0.0)
+    pad_z = max((max_z - min_z) * 0.22, 0.5)
+    fig.update_yaxes(
+        title_text="Zysk Netto (j)",
+        range=[min_z - pad_z if min_z < 0 else 0, max_z + pad_z],
+        row=1, col=1
+    )
+
+    max_c = max(summary_df['Avg_CLV'].max(), 1.0)
+    min_c = min(summary_df['Avg_CLV'].min(), 0.0)
+    pad_c = max((max_c - min_c) * 0.22, 1.0)
+    fig.update_yaxes(
+        title_text="Średnie CLV (%)",
+        range=[min_c - pad_c if min_c < 0 else 0, max_c + pad_c],
+        row=1, col=2
+    )
+
+    fig.update_layout(
+        height=400,
+        margin=dict(t=50, b=30, l=40, r=20)
+    )
+    return fig
+
+def render_dashboard_tab(df_subset, label_prefix, is_v24_only):
     if df_subset.empty:
         st.info(f"Brak typów dla widoku '{label_prefix}' przy wybranym progu EV >= {min_ev_pct:.1f}%.")
         return
@@ -152,7 +284,6 @@ def render_dashboard_tab(df_subset, label_prefix):
     df_sub = df_subset.copy()
     df_sub['Kurs_Num'] = df_sub.apply(get_kurs, axis=1)
 
-    # Obliczanie zysków/strat wyłącznie dla pozycji posiadających zapisany kurs (> 1.0)
     def calc_netto(row):
         kurs = row['Kurs_Num']
         if kurs <= 1.0:
@@ -176,7 +307,6 @@ def render_dashboard_tab(df_subset, label_prefix):
     df_sub['Zysk_Netto_12%'] = df_sub.apply(calc_netto, axis=1)
     df_sub['Zysk_Brutto'] = df_sub.apply(calc_brutto, axis=1)
 
-    # Rozliczone mecze ogółem oraz rozliczone mecze z pełnym zapisem kursu
     df_settled = df_sub[df_sub['Rozliczenie_Kuponu'].isin(['✅ WYGRANA', '❌ PRZEGRANA'])].copy()
     df_settled_priced = df_settled[df_settled['Kurs_Num'] > 1.0].copy()
     
@@ -213,12 +343,18 @@ def render_dashboard_tab(df_subset, label_prefix):
 
     # --- WYKRESY (Plotly) ---
     if not df_settled_priced.empty:
-        st.info(
-            "ℹ️ **Ewolucja modelu i kontekst wykresów:** Pierwsze kolejki w archiwum (wrzesień–październik) pochodzą ze starszej "
-            "wersji silnika (**v1.0–v2.2**), która działała bez danych **xG** oraz bez zapisu kolumny kursów dla rynku `Under 2.5` "
-            "(dlatego starsze pozycje `Under 2.5` bez zapisanego kursu są wyłączone z krzywej kapitału, aby nie zniekształcać bilansu). "
-            "Od kolejki **2026-12-04** pracuje obecny silnik **v2.4** (xG + Time Decay + filtr `MIN_EV = 5%`)."
-        )
+        if is_v24_only:
+            st.success(
+                "🚀 **Aktywny filtr: Silnik v2.4 (od 2026-12-04)** — wyświetlasz wyłącznie wyniki generacji modelu "
+                "opartej na danych **xG**, wadze czasowej **Time Decay** oraz zaostrzonym progu **EV >= 5%**."
+            )
+        else:
+            st.info(
+                "ℹ️ **Ewolucja modelu i kontekst wykresów:** Pierwsze kolejki w archiwum (wrzesień–listopad) pochodzą ze starszych "
+                "wersji silnika (**v1.0–v2.3**), które działały bez danych **xG** i nadreprezentowały rynek `Under 2.5`. "
+                "Od kolejki **2026-12-04** pracuje obecny silnik **v2.4** (xG + Time Decay + filtr `MIN_EV = 5%`) — "
+                "możesz odfiltrować jego wyniki w panelu bocznym."
+            )
 
         zysk_kolejka = df_settled_priced.groupby('Kolejka')[['Zysk_Brutto', 'Zysk_Netto_12%']].sum().reset_index()
         zysk_kolejka = zysk_kolejka.sort_values('Kolejka')
@@ -242,6 +378,11 @@ def render_dashboard_tab(df_subset, label_prefix):
                 title="Profit Netto na Ligę (j)", text_auto='.2f'
             )
             st.plotly_chart(fig_liga, use_container_width=True)
+
+        # --- WYKRES PORÓWNAWCZY RYNKÓW: ZYSK VS CLV ---
+        st.subheader("📊 Porównanie Rynków: Zysk Netto (12%) vs Średnie CLV (Over 2.5, Under 2.5, 1X2)")
+        fig_markets = build_market_comparison_chart(df_settled_priced)
+        st.plotly_chart(fig_markets, use_container_width=True)
     else:
         st.info("Brak rozliczonych typów z zapisanym kursem do wygenerowania wykresów.")
 
@@ -288,7 +429,7 @@ def render_dashboard_tab(df_subset, label_prefix):
     # --- TABELA 2: HISTORYCZNE TYPY I WYNIKI (ROZLICZONE) ---
     st.subheader("📜 Archiwum i Historia Rozliczonych Typów")
     st.caption(
-        "Pełny, nieedytowany rejestr wszystkich rozliczonych predykcji — od pierwszych testów silnika (v1.0–v2.2) "
+        "Pełny, nieedytowany rejestr wszystkich rozliczonych predykcji — od pierwszych testów silnika (v1.0–v2.3) "
         "po najnowsze kolejki na modelu v2.4 (sortowanie od najnowszych)."
     )
 
@@ -304,7 +445,7 @@ def render_dashboard_tab(df_subset, label_prefix):
         for _, row in df_hist.iterrows():
             typ = str(row['Zalecany_Typ'])
             kurs_val = row['Kurs_Num']
-            kursy_h.append(f"{kurs_val:.2f}" if kurs_val > 1.0 else "Brak (v1.0)")
+            kursy_h.append(f"{kurs_val:.2f}" if kurs_val > 1.0 else "-")
 
             klucz_buk = 'Buk_' + typ.replace(' ', '')
             buki_h.append(row[klucz_buk] if klucz_buk in row.index and pd.notna(row[klucz_buk]) else "-")
@@ -323,7 +464,7 @@ def render_dashboard_tab(df_subset, label_prefix):
             if kurs_val > 1.0 and pd.notna(row['Zysk_Netto_12%']):
                 bilans_h.append(f"{row['Zysk_Netto_12%']:+.2f} j")
             else:
-                bilans_h.append("Brak kursu")
+                bilans_h.append("-")
 
         df_hist_display = pd.DataFrame({
             'Data / Kolejka': df_hist['Data_Wyswietlana'],
@@ -352,10 +493,16 @@ if not df_all.empty:
 
     df_all['Przewaga_EV'] = pd.to_numeric(df_all['Przewaga_EV'], errors='coerce').fillna(0.0)
 
+    is_v24_only = engine_filter.startswith("Tylko silnik v2.4")
+    if is_v24_only:
+        df_filtered_engine = df_all[df_all['Kolejka'] >= V24_START_DATE].copy()
+    else:
+        df_filtered_engine = df_all.copy()
+
     # Wspólny filtr bazowy (tylko mecze z typem + wybrany suwakiem próg EV)
-    df_valid = df_all[
-        (~df_all['Zalecany_Typ'].astype(str).str.startswith('Brak')) &
-        (df_all['Przewaga_EV'] >= min_ev)
+    df_valid = df_filtered_engine[
+        (~df_filtered_engine['Zalecany_Typ'].astype(str).str.startswith('Brak')) &
+        (df_filtered_engine['Przewaga_EV'] >= min_ev)
     ].copy()
 
     df_aktywne = df_valid[df_valid['Tryb_Ligi'] == 'Aktywna']
@@ -364,10 +511,10 @@ if not df_all.empty:
     tab1, tab2 = st.tabs(["🏆 Ligi Aktywne (Anglia, Hiszpania, Włochy)", "👻 Tryb Shadow (Niemcy & Francja)"])
 
     with tab1:
-        render_dashboard_tab(df_aktywne, "Ligi Aktywne")
+        render_dashboard_tab(df_aktywne, "Ligi Aktywne", is_v24_only)
 
     with tab2:
         st.caption("Tryb testowy – typy zbierane w tle bez wysyłki na Telegram. Służą do weryfikacji CLV i Yield przed aktywacją.")
-        render_dashboard_tab(df_shadow, "Tryb Shadow")
+        render_dashboard_tab(df_shadow, "Tryb Shadow", is_v24_only)
 else:
     st.warning("Nie udało się wczytać żadnych danych. Sprawdź token w Streamlit Secrets oraz nazwę repozytorium.")
