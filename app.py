@@ -133,6 +133,15 @@ def get_kurs(row):
             return 0.0
     return 0.0
 
+def format_wynik(row):
+    if 'Gole_Dom' in row.index and 'Gole_Wyjazd' in row.index:
+        if pd.notna(row['Gole_Dom']) and pd.notna(row['Gole_Wyjazd']):
+            try:
+                return f"{int(float(row['Gole_Dom']))}:{int(float(row['Gole_Wyjazd']))}"
+            except Exception:
+                return "-"
+    return "-"
+
 def render_dashboard_tab(df_subset, label_prefix):
     if df_subset.empty:
         st.info(f"Brak typów dla widoku '{label_prefix}' przy wybranym progu EV >= {min_ev_pct:.1f}%.")
@@ -184,6 +193,13 @@ def render_dashboard_tab(df_subset, label_prefix):
 
     # --- WYKRESY (Plotly) ---
     if not df_settled.empty:
+        st.info(
+            "ℹ️ **Ewolucja modelu i kontekst wykresów:** Pierwsze kolejki w archiwum (wrzesień–listopad) pochodzą ze starszych "
+            "wersji silnika (**v1.0–v2.3**), które działały bez danych **xG**, z niższym progiem EV oraz bez pomiaru **CLV** — "
+            "stąd wyższa zmienność na początku wykresu. Od kolejki **2026-12-04** pracuje obecny silnik **v2.4** "
+            "(xG + Time Decay + filtr `MIN_EV = 5%` pod marże polskich bukmacherów)."
+        )
+
         zysk_kolejka = df_settled.groupby('Kolejka')[['Zysk_Brutto', 'Zysk_Netto_12%']].sum().reset_index()
         zysk_kolejka = zysk_kolejka.sort_values('Kolejka')
         zysk_kolejka['Zysk_Skumulowany_Netto'] = zysk_kolejka['Zysk_Netto_12%'].cumsum()
@@ -211,7 +227,7 @@ def render_dashboard_tab(df_subset, label_prefix):
 
     st.markdown("---")
 
-    # --- TABELA Z TYPAMI NA BIEŻĄCĄ KOLEJKĘ ---
+    # --- TABELA 1: TYPY NA BIEŻĄCĄ KOLEJKĘ (OCZEKUJĄCE) ---
     st.subheader("🗓️ Typy na Bieżącą Kolejkę (Oczekujące)")
     df_oczekujace = df_sub[df_sub['Status'] == 'Oczekuje'].copy()
     
@@ -246,6 +262,62 @@ def render_dashboard_tab(df_subset, label_prefix):
         st.dataframe(df_display, use_container_width=True, hide_index=True)
     else:
         st.info("Brak oczekujących typów spełniających wybrany próg EV.")
+
+    st.markdown("---")
+
+    # --- TABELA 2: HISTORYCZNE TYPY I WYNIKI (ROZLICZONE) ---
+    st.subheader("📜 Archiwum i Historia Rozliczonych Typów")
+    st.caption(
+        "Pełny, nieedytowany rejestr wszystkich rozliczonych predykcji — od pierwszych testów silnika (v1.0–v2.3) "
+        "po najnowsze kolejki na modelu v2.4 (sortowanie od najnowszych)."
+    )
+
+    if not df_settled.empty:
+        df_hist = df_settled.sort_values(by=['Kolejka'], ascending=False).copy()
+
+        if 'Data_Meczu' in df_hist.columns:
+            df_hist['Data_Wyswietlana'] = df_hist['Data_Meczu'].fillna(df_hist['Kolejka'])
+        else:
+            df_hist['Data_Wyswietlana'] = df_hist['Kolejka']
+
+        kursy_h, buki_h, wyniki_h, clv_h, bilans_h = [], [], [], [], []
+        for _, row in df_hist.iterrows():
+            typ = str(row['Zalecany_Typ'])
+            kursy_h.append(get_kurs(row))
+
+            klucz_buk = 'Buk_' + typ.replace(' ', '')
+            buki_h.append(row[klucz_buk] if klucz_buk in row.index and pd.notna(row[klucz_buk]) else "-")
+
+            wyniki_h.append(format_wynik(row))
+
+            if 'CLV' in row.index and pd.notna(row['CLV']):
+                try:
+                    clv_val = float(row['CLV'])
+                    clv_h.append(f"{clv_val * 100:+.2f}%")
+                except Exception:
+                    clv_h.append("-")
+            else:
+                clv_h.append("-")
+
+            bilans_h.append(f"{row['Zysk_Netto_12%']:+.2f} j")
+
+        df_hist_display = pd.DataFrame({
+            'Data / Kolejka': df_hist['Data_Wyswietlana'],
+            'Liga': df_hist['Liga'],
+            'Spotkanie': df_hist['Mecz'],
+            'Wynik': wyniki_h,
+            'Nasz Typ': df_hist['Zalecany_Typ'],
+            'Kurs': kursy_h,
+            'Bukmacher': buki_h,
+            'Value (EV)': df_hist['Przewaga_EV'].apply(lambda ev: f"+{ev*100:.2f}%" if pd.notna(ev) else "-"),
+            'CLV': clv_h,
+            'Rozliczenie': df_hist['Rozliczenie_Kuponu'],
+            'Bilans (12%)': bilans_h
+        })
+
+        st.dataframe(df_hist_display, use_container_width=True, hide_index=True)
+    else:
+        st.info("Brak rozliczonych typów historycznych spełniających wybrany próg EV.")
 
 # --- GŁÓWNE PRZETWARZANIE ---
 if not df_all.empty:
