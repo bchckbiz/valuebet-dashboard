@@ -12,52 +12,6 @@ from plotly.subplots import make_subplots
 
 # --- KONFIGURACJA STRONY ---
 st.set_page_config(page_title="ValueBet Bot Dashboard", page_icon="📈", layout="wide")
-st.title("📈 ValueBet Bot - Analityka & Typy (v2.5 • SQL)")
-
-# --- OPIS PROJEKTU (MISJA, METODOLOGIA, ROADMAPA) ---
-st.markdown(
-    "Zautomatyzowany silnik analityczny oparty na matematyce (**Dixon-Coles + xG + Time Decay + Negative Binomial**), "
-    "zasilany relacyjną bazą **PostgreSQL (Supabase)**. Wyszukuje rynkowe nieefektywności (*Value Bets*) na 6 rynkach "
-    "w topowych ligach europejskich. **Pełna transparentność** — każdy typ jest zapisywany przed meczem i rozliczany automatycznie."
-)
-
-with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
-    col_m1, col_m2, col_m3 = st.columns(3)
-
-    with col_m1:
-        st.markdown("### 🎯 Nasza Misja")
-        st.markdown(
-            "Koniec z „typowaniem na czuja” i kasowaniem przegranych kuponów. "
-            "Budujemy w pełni jawny, oparty na danych system, w którym każda predykcja trafia do "
-            "bazy przed pierwszym gwizdkiem. Jakość modelu weryfikujemy nie tylko przez **Yield**, "
-            "ale przede wszystkim przez **CLV (Closing Line Value)** — jedyny obiektywny dowód na to, "
-            "że algorytm regularnie bije rynek."
-        )
-
-    with col_m2:
-        st.markdown("### ⚙️ Jak działa silnik (v2.5)")
-        st.markdown(
-            "- **Dane:** Łączy rzeczywiste wyniki z **Expected Goals (xG)**, statystykami rożnych/kartek oraz wagą czasową (**Time Decay**).\n"
-            "- **Model:** Wylicza realne prawdopodobieństwa rozkładem **Dixona-Colesa** (1X2, Gole, BTTS, Handicapy z obsługą zwrotów) "
-            "oraz **Negative Binomial** (Rożne, Kartki, Player Props) z korektą kontuzji.\n"
-            "- **Selekcja:** Porównuje model z kursami rynkowymi i wybiera zakłady z dodatnim **EV** (z polskim podatkiem 12%)."
-        )
-
-    with col_m3:
-        st.markdown("### 🗺️ Plan Rozwoju")
-        st.markdown(
-            "- **Etap 1 (Gotowe):** Automatyzacja dla Anglii, Hiszpanii i Włoch + live dashboard z CLV.\n"
-            "- **Etap 2 (Gotowe / W kalibracji):** Migracja na **PostgreSQL (Supabase)**, tryb *Shadow* dla D1/F1, nowe rynki "
-            "(BTTS, Handicapy, Rożne, Kartki) oraz moduł **Player Props**.\n"
-            "- **Etap 3 (Wkrótce):** Kolejne sporty (**NHL**, **NBA**), przeniesienie harmonogramu na VPS i start strefy subskrybentów."
-        )
-
-    st.caption(
-        "⚠️ *Nota: Projekt ma charakter analityczno-badawczy i nie stanowi porady inwestycyjnej. "
-        "Zakłady bukmacherskie wiążą się z ryzykiem utraty kapitału — graj odpowiedzialnie (18+).*"
-    )
-
-st.markdown("---")
 
 # --- KONFIGURACJA SUPABASE I FALLBACKU GITHUB ---
 DEFAULT_SUPABASE_URL = "https://jfkxdumtrxxddxicotmo.supabase.co"
@@ -69,51 +23,74 @@ PLAYERS_REPO_NAME = "valuebet-players"
 PLAYERS_REPO_BRANCH = "main"
 PL_TZ = ZoneInfo("Europe/Warsaw")
 
+# --- DEFINICJE SPORTÓW I RYNKÓW (SKALOWALNE POD PIŁKĘ, NHL, NBA) ---
+SPORT_CONFIG = {
+    "football": {
+        "label": "⚽ Piłka nożna",
+        "short": "Piłka nożna",
+        "icon": "⚽",
+        "markets": ["1X2", "TOTAL_GOALS", "BTTS", "SPREAD", "CORNERS", "CARDS"],
+        "subtitle": (
+            "Silnik piłkarski (**Dixon-Coles + xG + Time Decay + Negative Binomial**): "
+            "5 topowych lig Europy, 6 rynków meczowych oraz moduł *Player Props* na potwierdzonych składach."
+        ),
+        "players_header": "🎯 Prognozy Zawodników — Piłka Nożna (Faule & Celne Strzały)",
+        "xmins_label": "xMins",
+        "ref_factor_label": "Wsp. sędziego",
+    },
+    "nhl": {
+        "label": "🏒 Hokej (NHL)",
+        "short": "NHL",
+        "icon": "🏒",
+        "markets": ["MONEYLINE", "TOTAL_GOALS", "SPREAD"],
+        "subtitle": (
+            "Silnik hokejowy (**Dixon-Coles 60 min + korekta OT/SO + MoneyPuck xG & GSAx/60 + Back-to-Back**): "
+            "Moneyline, Totals, Puck Line ±1.5 oraz *Shots on Goal* (Negative Binomial) w trybie Shadow."
+        ),
+        "players_header": "🎯 Prognozy Zawodników — NHL (Shots on Goal • SOG)",
+        "xmins_label": "Śr. TOI (min)",
+        "ref_factor_label": "Wsp. strz. rywala",
+    },
+    "nba": {
+        "label": "🏀 Koszykówka (NBA)",
+        "short": "NBA",
+        "icon": "🏀",
+        "markets": ["MONEYLINE", "SPREAD", "TOTAL_POINTS"],
+        "subtitle": (
+            "Moduł koszykarski (**Rozkład Normalny • Pace / OffRtg / DefRtg + Usage Rate**): "
+            "w przygotowaniu pod handicapy, sumy punktów i *Player Props* (PTS/REB/AST/3PM)."
+        ),
+        "players_header": "🎯 Prognozy Zawodników — NBA (PTS / REB / AST / 3PM)",
+        "xmins_label": "xMins",
+        "ref_factor_label": "Wsp. tempa",
+    },
+    "all": {
+        "label": "🌐 Wszystkie sporty",
+        "short": "Wszystkie sporty",
+        "icon": "🌐",
+        "markets": ["1X2", "MONEYLINE", "TOTAL_GOALS", "TOTAL_POINTS", "BTTS", "SPREAD", "CORNERS", "CARDS"],
+        "subtitle": (
+            "Zbiorczy widok platformy analitycznej **ValueBet (v3.0 • Multi-Sport SQL)** — "
+            "łączne wyniki, krzywa kapitału i porównanie efektywności wszystkich obsługiwanych dyscyplin."
+        ),
+        "players_header": "🎯 Prognozy Statystyk Zawodników (Wszystkie Sporty)",
+        "xmins_label": "xMins / TOI",
+        "ref_factor_label": "Wsp. meczu",
+    },
+}
+
+SPORT_OPTIONS = ["football", "nhl", "nba", "all"]
+
 MARKET_LABELS = {
     "1X2": "1X2",
     "MONEYLINE": "Moneyline (OT/SO)",
     "TOTAL_GOALS": "Gole (O/U)",
+    "TOTAL_POINTS": "Suma punktów (O/U)",
     "BTTS": "BTTS (Obie strzelą)",
     "SPREAD": "Handicapy / Puck Line",
     "CORNERS": "Rzuty rożne",
     "CARDS": "Kartki drużynowe",
 }
-MARKET_ORDER = ["1X2", "MONEYLINE", "TOTAL_GOALS", "BTTS", "SPREAD", "CORNERS", "CARDS"]
-
-# --- PANEL BOCZNY (FILTRY) ---
-st.sidebar.header("⚙️ Filtry Analityczne")
-
-engine_filter = st.sidebar.radio(
-    "Wersja silnika modelu",
-    options=[
-        "Wszystkie kolejki (v1.0–v2.5)",
-        "Silnik z xG (v2.4–v2.5, od 2026-12-04)",
-        "Tylko v2.5 (Multi-Market SQL)"
-    ],
-    index=0,
-    help="Przełącza widok między pełnym archiwum historycznym a nowszymi generacjami modelu."
-)
-
-selected_markets = st.sidebar.multiselect(
-    "Rynki do analizy",
-    options=MARKET_ORDER,
-    default=MARKET_ORDER,
-    format_func=lambda m: MARKET_LABELS.get(m, m),
-    help="Wybierz rynki uwzględniane w metrykach, wykresach i tabelach."
-)
-
-min_ev_pct = st.sidebar.slider(
-    "Minimalny próg EV (%) — zakłady z kursem",
-    min_value=0.0,
-    max_value=20.0,
-    value=5.0,
-    step=0.5,
-    help="Filtruje zakłady posiadające kurs bukmacherski według minimalnej przewagi EV. Rynki kalibracyjne Fair Odds (Rożne/Kartki) w zakładce Shadow mają osobny przełącznik."
-)
-min_ev = min_ev_pct / 100.0
-
-st.sidebar.markdown("---")
-st.sidebar.caption("Źródło danych: PostgreSQL (Supabase, odczyt przez klucz anon, cache 15 min).")
 
 
 # --- WARSTWA POBIERANIA DANYCH Z SUPABASE (REST API / IPv4) ---
@@ -161,7 +138,11 @@ def load_predictions_from_supabase() -> pd.DataFrame:
         )
         if not rows:
             return pd.DataFrame()
-        return pd.DataFrame(rows)
+        df = pd.DataFrame(rows)
+        if "sport" not in df.columns:
+            df["sport"] = "football"
+        df["sport"] = df["sport"].fillna("football").astype(str).str.strip().str.lower()
+        return df
     except Exception as e:
         st.error(f"Błąd połączenia z Supabase (v_dashboard_predictions): {e}")
         return pd.DataFrame()
@@ -170,9 +151,8 @@ def load_predictions_from_supabase() -> pd.DataFrame:
 @st.cache_data(ttl=900)
 def load_players_and_impact() -> tuple[pd.DataFrame, pd.DataFrame, str]:
     """
-    Najpierw próbuje pobrać `player_predictions` i `squad_impact` z Supabase.
-    Jeśli tabele w Supabase są jeszcze puste, automatycznie robi fallback do GitHuba (`valuebet-players`),
-    dzięki czemu 3. zakładka działa bez przerwy również w trakcie migracji modułu zawodników.
+    Pobiera `player_predictions` i `squad_impact` ze wszystkich sportów z Supabase.
+    W razie pustych tabel w Supabase robi bezpieczny fallback do GitHuba (dla piłki).
     """
     df_players = pd.DataFrame()
     df_impact = pd.DataFrame()
@@ -226,6 +206,7 @@ def load_players_and_impact() -> tuple[pd.DataFrame, pd.DataFrame, str]:
                         pass
                 if p_list:
                     df_players = pd.concat(p_list, ignore_index=True)
+                    df_players["sport"] = "football"
                     source_label = "GitHub (fallback)"
             except Exception:
                 pass
@@ -238,18 +219,39 @@ def load_players_and_impact() -> tuple[pd.DataFrame, pd.DataFrame, str]:
                     txt = resp_imp.read().decode("utf-8")
                     if len(txt.strip()) > 5:
                         df_impact = pd.read_csv(StringIO(txt), sep=";", decimal=",")
+                        df_impact["sport"] = "football"
                         source_label = "GitHub (fallback)"
             except Exception:
                 pass
+
+    if not df_players.empty:
+        if "sport" not in df_players.columns:
+            df_players["sport"] = "football"
+        df_players["sport"] = df_players["sport"].fillna("football").astype(str).str.strip().str.lower()
+
+    if not df_impact.empty:
+        if "sport" not in df_impact.columns:
+            df_impact["sport"] = "football"
+        df_impact["sport"] = df_impact["sport"].fillna("football").astype(str).str.strip().str.lower()
 
     return df_players, df_impact, source_label
 
 
 # --- FUNKCJE FORMATOWANIA I WYKRESÓW ---
-def format_kickoff_pl(kickoff_val, round_date_val) -> str:
+def format_sport_badge(sport_code: str) -> str:
+    s = str(sport_code or "football").strip().lower()
+    cfg = SPORT_CONFIG.get(s)
+    return cfg["label"] if cfg else s.upper()
+
+
+def format_kickoff_pl(kickoff_val, round_date_val=None) -> str:
     if pd.notna(kickoff_val) and str(kickoff_val).strip() != "":
+        txt = str(kickoff_val).strip()
+        # Jeśli data jest już sformatowana po polsku (np. z fallbacku CSV '11.12.2026 21:00')
+        if len(txt) == 16 and txt[2] == "." and txt[5] == ".":
+            return txt
         try:
-            dt = pd.to_datetime(kickoff_val, utc=True)
+            dt = pd.to_datetime(txt, utc=True)
             if pd.notna(dt):
                 return dt.tz_convert(PL_TZ).strftime("%d.%m.%Y %H:%M")
         except Exception:
@@ -269,23 +271,23 @@ def format_score(row) -> str:
 
 def format_settlement_badge(val: str) -> str:
     s = str(val or "").strip().upper()
-    if s == "WYGRANA":
+    if "WYGRANA" in s:
         return "✅ WYGRANA"
-    if s == "PRZEGRANA":
+    if "PRZEGRANA" in s:
         return "❌ PRZEGRANA"
-    if s == "ZWROT":
+    if "ZWROT" in s:
         return "↩️ ZWROT"
     return str(val or "Oczekuje")
 
 
-def build_market_comparison_chart(df_settled_priced: pd.DataFrame):
+def build_market_comparison_chart(df_settled_priced: pd.DataFrame, market_order: list):
     df_m = df_settled_priced.copy()
-    present_markets = [m for m in MARKET_ORDER if m in df_m["market"].unique()]
-    if not present_markets:
-        present_markets = sorted(df_m["market"].dropna().unique().tolist())
+    present_markets = [m for m in market_order if m in df_m["market"].unique()]
+    extra_markets = [m for m in sorted(df_m["market"].dropna().unique().tolist()) if m not in present_markets]
+    ordered_markets = present_markets + extra_markets
 
     rows = []
-    for m in present_markets:
+    for m in ordered_markets:
         sub = df_m[df_m["market"] == m]
         n = len(sub)
         wins = int((sub["settlement"] == "WYGRANA").sum())
@@ -372,24 +374,43 @@ def build_market_comparison_chart(df_settled_priced: pd.DataFrame):
     return fig
 
 
-def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mode_label: str, is_shadow_tab: bool = False):
+def render_predictions_tab(
+    df_subset: pd.DataFrame,
+    label_prefix: str,
+    selected_sport: str,
+    engine_mode_label: str,
+    market_order: list,
+    is_shadow_tab: bool = False,
+):
     if df_subset.empty:
-        st.info(f"Brak typów dla widoku „{label_prefix}” przy wybranych filtrach rynków i progu EV.")
+        if selected_sport == "nhl" and not is_shadow_tab:
+            st.info(
+                "🏒 **NHL działa obecnie w trybie kalibracyjnym Shadow.** "
+                "Przejdź do zakładki **👻 Tryb Shadow & Nowe Rynki** (mecze) lub **🏃 Statystyki Zawodników & Kontuzje** (Shots on Goal), "
+                "aby zobaczyć bieżące typy hokejowe."
+            )
+        elif selected_sport == "nba":
+            st.info(
+                "🏀 **Moduł NBA jest w przygotowaniu.** "
+                "Gdy uruchomimy silnik Pace/OffRtg/DefRtg oraz redystrybucję Usage Rate, typy NBA pojawią się automatycznie w tym widoku."
+            )
+        else:
+            st.info(f"Brak typów dla widoku „{label_prefix}” przy wybranych filtrach sportu, rynków i progu EV.")
         return
 
     df_sub = df_subset.copy()
 
-    # W zakładce Shadow dajemy przełącznik: zakłady z kursem rynkowym vs rynki kalibracyjne Fair Odds (Rożne/Kartki)
+    # W zakładce Shadow przełącznik: zakłady z kursem rynkowym vs rynki kalibracyjne Fair Odds
     if is_shadow_tab:
         shadow_view = st.radio(
             "Zakres danych Shadow",
             options=[
-                "Wszystkie typy Shadow (z kursem + kalibracja Rożne/Kartki)",
-                "Tylko typy z kursem bukmacherskim (D1, F1, BTTS, Handicapy)",
-                "Tylko kalibracja Fair Odds (Rzuty rożne & Kartki)",
+                "Wszystkie typy Shadow (z kursem + kalibracja Fair Odds)",
+                "Tylko typy z kursem bukmacherskim",
+                "Tylko kalibracja Fair Odds (bez kursu bukmacherskiego)",
             ],
             horizontal=True,
-            key="shadow_view_radio",
+            key=f"shadow_view_radio_{selected_sport}",
         )
         if shadow_view.startswith("Tylko typy z kursem"):
             df_sub = df_sub[df_sub["bookie_odds"].notna() & (df_sub["bookie_odds"] > 1.0)]
@@ -435,15 +456,16 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
 
     # --- WYKRESY ---
     if not df_settled_priced.empty:
-        if engine_mode_label.startswith("Tylko v2.5"):
-            st.success("🚀 **Filtr: Tylko silnik v2.5** — wyświetlasz wyniki wielorynkowego silnika zapisującego bezpośrednio do Supabase.")
-        elif engine_mode_label.startswith("Silnik z xG"):
-            st.success("🚀 **Filtr: Silnik z xG (v2.4–v2.5)** — wyświetlasz kolejki oparte na danych xG, Time Decay i filtrze EV >= 5%.")
-        else:
-            st.info(
-                "ℹ️ **Pełne archiwum (v1.0–v2.5):** Kolejki przed `2026-12-04` pochodzą ze starszych wersji bez xG. "
-                "W panelu bocznym możesz odfiltrować generację **v2.4–v2.5** oraz konkretne rynki."
-            )
+        if selected_sport == "football":
+            if engine_mode_label.startswith("Tylko v2.5"):
+                st.success("🚀 **Filtr: Tylko silnik v2.5** — wyświetlasz wyniki wielorynkowego silnika zapisującego bezpośrednio do Supabase.")
+            elif engine_mode_label.startswith("Silnik z xG"):
+                st.success("🚀 **Filtr: Silnik z xG (v2.4–v2.5)** — wyświetlasz kolejki oparte na danych xG, Time Decay i filtrze EV >= 5%.")
+            else:
+                st.info(
+                    "ℹ️ **Pełne archiwum piłkarskie (v1.0–v2.5):** Kolejki przed `2026-12-04` pochodzą ze starszych wersji bez xG. "
+                    "W panelu bocznym możesz odfiltrować generację **v2.4–v2.5** oraz konkretne rynki."
+                )
 
         zysk_kol = (
             df_settled_priced.groupby("round_date")[["profit_brutto", "profit_netto"]]
@@ -462,31 +484,45 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
                 y="cum_netto",
                 markers=True,
                 title="Skumulowany Zysk (j)",
-                labels={"round_date": "Kolejka", "cum_netto": "Zysk (j)"},
+                labels={"round_date": "Data / Kolejka", "cum_netto": "Zysk (j)"},
             )
             fig_eq.update_traces(line_color="#27ae60")
             st.plotly_chart(fig_eq, use_container_width=True)
 
         with c2:
-            st.subheader("Zysk z podziałem na Ligi")
-            zysk_liga = df_settled_priced.groupby("league")["profit_netto"].sum().reset_index()
-            fig_liga = px.bar(
-                zysk_liga,
-                x="league",
-                y="profit_netto",
-                color="league",
-                title="Profit Netto na Ligę (j)",
-                labels={"league": "Liga", "profit_netto": "Zysk Netto (j)"},
-                text_auto=".2f",
-            )
-            st.plotly_chart(fig_liga, use_container_width=True)
+            if selected_sport == "all" and df_settled_priced["sport"].nunique() > 1:
+                st.subheader("Zysk z podziałem na Sporty")
+                zysk_sport = df_settled_priced.groupby("sport")["profit_netto"].sum().reset_index()
+                zysk_sport["Sport"] = zysk_sport["sport"].apply(format_sport_badge)
+                fig_grp = px.bar(
+                    zysk_sport,
+                    x="Sport",
+                    y="profit_netto",
+                    color="Sport",
+                    title="Profit Netto na Dyscyplinę (j)",
+                    labels={"Sport": "Sport", "profit_netto": "Zysk Netto (j)"},
+                    text_auto=".2f",
+                )
+                st.plotly_chart(fig_grp, use_container_width=True)
+            else:
+                st.subheader("Zysk z podziałem na Ligi")
+                zysk_liga = df_settled_priced.groupby("league")["profit_netto"].sum().reset_index()
+                fig_liga = px.bar(
+                    zysk_liga,
+                    x="league",
+                    y="profit_netto",
+                    color="league",
+                    title="Profit Netto na Ligę (j)",
+                    labels={"league": "Liga", "profit_netto": "Zysk Netto (j)"},
+                    text_auto=".2f",
+                )
+                st.plotly_chart(fig_liga, use_container_width=True)
 
         st.subheader("📊 Porównanie Rynków: Zysk Netto (12%) vs Średnie CLV")
-        fig_markets = build_market_comparison_chart(df_settled_priced)
+        fig_markets = build_market_comparison_chart(df_settled_priced, market_order)
         st.plotly_chart(fig_markets, use_container_width=True)
 
     elif is_shadow_tab and not df_decided.empty:
-        # Podsumowanie kalibracji Fair Odds (np. Rożne i Kartki) — porównanie skuteczności rzeczywistej vs średnia szansa modelu
         st.subheader("📐 Kalibracja Modelu Fair Odds (Skuteczność rzeczywista vs Średnia szansa modelu)")
         cal_rows = []
         for m, grp in df_decided.groupby("market"):
@@ -501,18 +537,21 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
             })
         st.dataframe(pd.DataFrame(cal_rows), use_container_width=True, hide_index=True)
     else:
-        st.info("Brak rozliczonych typów z kursem do wygenerowania wykresów — pojawią się po rozliczeniu najbliższej kolejki.")
+        st.info("Brak rozliczonych typów z kursem do wygenerowania wykresów — pojawią się po rozliczeniu najbliższych spotkań.")
 
     st.markdown("---")
 
     # --- TABELA 1: OCZEKUJĄCE ---
-    st.subheader("🗓️ Typy Oczekujące (Bieżąca Kolejka)")
+    st.subheader("🗓️ Typy Oczekujące (Nadchodzące Mecze)")
     df_pending = df_sub[df_sub["settlement"] == "Oczekuje"].copy()
 
     if not df_pending.empty:
         df_pending = df_pending.sort_values(by=["kickoff_at", "league", "market"], ascending=[True, True, True])
-        df_p_disp = pd.DataFrame({
-            "Data meczu": [format_kickoff_pl(k, r) for k, r in zip(df_pending["kickoff_at"], df_pending["round_date"])],
+        p_cols = {}
+        if selected_sport == "all":
+            p_cols["Sport"] = df_pending["sport"].apply(format_sport_badge)
+        p_cols.update({
+            "Data meczu (PL)": [format_kickoff_pl(k, r) for k, r in zip(df_pending["kickoff_at"], df_pending["round_date"])],
             "Liga": df_pending["league"],
             "Spotkanie": df_pending["match_name"],
             "Rynek": df_pending["market"].map(lambda m: MARKET_LABELS.get(m, m)),
@@ -527,7 +566,7 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
             ),
             "Wersja": df_pending["model_version"],
         })
-        st.dataframe(df_p_disp, use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(p_cols), use_container_width=True, hide_index=True)
     else:
         st.info("Brak oczekujących typów spełniających wybrane filtry.")
 
@@ -535,12 +574,15 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
 
     # --- TABELA 2: ARCHIWUM ROZLICZONYCH ---
     st.subheader("📜 Archiwum Rozliczonych Typów")
-    st.caption("Pełny rejestr rozliczonych predykcji bezpośrednio z PostgreSQL (sortowanie od najnowszych kolejek).")
+    st.caption("Pełny rejestr rozliczonych predykcji bezpośrednio z PostgreSQL (sortowanie od najnowszych).")
 
     if not df_settled.empty:
         df_hist = df_settled.sort_values(by=["round_date", "kickoff_at"], ascending=[False, False]).copy()
-        df_h_disp = pd.DataFrame({
-            "Data / Kolejka": [format_kickoff_pl(k, r) for k, r in zip(df_hist["kickoff_at"], df_hist["round_date"])],
+        h_cols = {}
+        if selected_sport == "all":
+            h_cols["Sport"] = df_hist["sport"].apply(format_sport_badge)
+        h_cols.update({
+            "Data (PL)": [format_kickoff_pl(k, r) for k, r in zip(df_hist["kickoff_at"], df_hist["round_date"])],
             "Liga": df_hist["league"],
             "Spotkanie": df_hist["match_name"],
             "Wynik": df_hist.apply(format_score, axis=1),
@@ -557,19 +599,32 @@ def render_predictions_tab(df_subset: pd.DataFrame, label_prefix: str, engine_mo
             "Bilans (12%)": df_hist["profit_netto"].apply(lambda v: f"{v:+.2f} j" if pd.notna(v) else "-"),
             "Wersja": df_hist["model_version"],
         })
-        st.dataframe(df_h_disp, use_container_width=True, hide_index=True)
+        st.dataframe(pd.DataFrame(h_cols), use_container_width=True, hide_index=True)
     else:
         st.info("Brak rozliczonych typów historycznych spełniających wybrane filtry.")
 
 
-def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.DataFrame, source_label: str):
+def render_players_and_injuries_tab(
+    df_players: pd.DataFrame,
+    df_impact: pd.DataFrame,
+    source_label: str,
+    selected_sport: str,
+):
+    cfg = SPORT_CONFIG[selected_sport]
     st.caption(
-        f"Moduł Player Props & Symbiozy Kadrowej (źródło: **{source_label}**): wyceny na potwierdzonych składach "
-        "wyjściowych (T-65m → T-10m) oraz raport kontuzji korygujący parametry λ w głównym silniku meczowym."
+        f"Moduł Player Props & Symbiozy Kadrowej — **{cfg['label']}** (źródło: **{source_label}**): "
+        "wyceny statystyk zawodników oraz raport kontuzji korygujący parametry λ w głównym silniku meczowym."
     )
 
-    # Normalizacja nazw kolumn (obsługuje zarówno schemat SQL z Supabase, jak i CSV z GitHuba)
     p_df = df_players.copy()
+    if not p_df.empty and selected_sport != "all":
+        p_df = p_df[p_df["sport"] == selected_sport].copy()
+
+    i_df = df_impact.copy()
+    if not i_df.empty and selected_sport != "all":
+        i_df = i_df[i_df["sport"] == selected_sport].copy()
+
+    # Normalizacja nazw kolumn (obsługuje zarówno schemat SQL z Supabase, jak i CSV z GitHuba)
     if not p_df.empty and "player_name" in p_df.columns:
         p_df = p_df.rename(columns={
             "match_date": "Data_Meczu",
@@ -589,7 +644,6 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
             "settlement": "Rozliczenie",
         })
 
-    i_df = df_impact.copy()
     if not i_df.empty and "lambda_att_mult" in i_df.columns:
         i_df = i_df.rename(columns={
             "updated_date": "data_aktualizacji",
@@ -617,7 +671,7 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
 
     k1, k2, k3, k4 = st.columns(4)
     with k1:
-        st.metric(label="Prognozy Zawodników (Shadow)", value=p_total)
+        st.metric(label="Prognozy Zawodników", value=p_total)
     with k2:
         st.metric(label="Skuteczność Player Props", value=f"{p_wr:.1f}%", delta=f"{p_wins}/{p_graded} rozl.")
     with k3:
@@ -628,16 +682,19 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
 
     st.markdown("---")
 
-    st.subheader("🎯 Prognozy Statystyk Zawodników (Faule & Celne Strzały)")
+    st.subheader(cfg["players_header"])
     if not p_df.empty:
-        cols_map = {
-            "Data_Meczu": "Data meczu",
+        cols_map = {}
+        if selected_sport == "all":
+            cols_map["sport"] = "Sport"
+        cols_map.update({
+            "Data_Meczu": "Data meczu (PL)",
             "Liga": "Liga",
             "Mecz": "Spotkanie",
             "Druzyna": "Drużyna",
             "Zawodnik": "Zawodnik",
             "Pozycja": "Poz.",
-            "xMins": "xMins",
+            "xMins": cfg["xmins_label"],
             "Rynek": "Rynek",
             "Oczekiwana_Wartosc": "Projekcja",
             "Szansa_Modelu": "Szansa",
@@ -645,21 +702,30 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
             "Bukmacher": "Źródło kursu",
             "Rzeczywisty_Wynik": "Wynik",
             "Rozliczenie": "Status",
-        }
+        })
         avail = [c for c in cols_map if c in p_df.columns]
         df_view = p_df[avail].copy()
+        if "sport" in df_view.columns:
+            df_view["sport"] = df_view["sport"].apply(format_sport_badge)
+        if "Data_Meczu" in df_view.columns:
+            df_view["Data_Meczu"] = df_view["Data_Meczu"].apply(lambda v: format_kickoff_pl(v))
         if "Szansa_Modelu" in df_view.columns:
             df_view["Szansa_Modelu"] = pd.to_numeric(df_view["Szansa_Modelu"], errors="coerce").apply(
                 lambda x: f"{x * 100:.1f}%" if pd.notna(x) else "-"
             )
+        if "Rozliczenie" in df_view.columns:
+            df_view["Rozliczenie"] = df_view["Rozliczenie"].apply(format_settlement_badge)
         df_view.columns = [cols_map[c] for c in avail]
         st.dataframe(df_view, use_container_width=True, hide_index=True)
     else:
-        st.info("Brak jeszcze zapisanych prognoz zawodników — pojawią się po uruchomieniu skanera składów przed meczami.")
+        if selected_sport == "nba":
+            st.info("🏀 Prognozy zawodników NBA pojawią się po uruchomieniu modułu NBA.")
+        else:
+            st.info(f"Brak jeszcze zapisanych prognoz zawodników dla: {cfg['short']}.")
 
     st.markdown("---")
 
-    st.subheader("🩺 Raport Osłabień Kadrowych i Korekt λ")
+    st.subheader(f"🩺 Raport Osłabień Kadrowych i Korekt λ ({cfg['short']})")
     if not i_df.empty:
         i_df["strata_ofensywna_pct"] = pd.to_numeric(i_df["strata_ofensywna_pct"], errors="coerce").fillna(0.0)
         i_df["strata_defensywna_pct"] = pd.to_numeric(i_df["strata_defensywna_pct"], errors="coerce").fillna(0.0)
@@ -668,10 +734,19 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
 
         col_f1, col_f2 = st.columns([1, 2])
         with col_f1:
-            only_weakened = st.checkbox("Pokaż tylko drużyny z aktywną korektą kontuzji", value=True)
+            only_weakened = st.checkbox(
+                "Pokaż tylko drużyny z aktywną korektą kontuzji",
+                value=True,
+                key=f"only_weakened_{selected_sport}",
+            )
         with col_f2:
             ligi_avail = ["Wszystkie"] + sorted(i_df["liga"].dropna().unique().tolist())
-            selected_liga = st.selectbox("Filtruj ligę", options=ligi_avail, index=0)
+            selected_liga = st.selectbox(
+                "Filtruj ligę",
+                options=ligi_avail,
+                index=0,
+                key=f"impact_liga_{selected_sport}",
+            )
 
         if only_weakened:
             i_df = i_df[(i_df["korekta_lambda_att"] < 1.0) | (i_df["korekta_lambda_def_rywala"] > 1.0)]
@@ -680,7 +755,10 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
 
         i_df = i_df.sort_values(by=["strata_ofensywna_pct", "strata_defensywna_pct"], ascending=False)
         if not i_df.empty:
-            df_imp_disp = pd.DataFrame({
+            imp_cols = {}
+            if selected_sport == "all":
+                imp_cols["Sport"] = i_df["sport"].apply(format_sport_badge)
+            imp_cols.update({
                 "Aktualizacja": i_df["data_aktualizacji"],
                 "Liga": i_df["liga"],
                 "Drużyna": i_df["druzyna"],
@@ -690,48 +768,183 @@ def render_players_and_injuries_tab(df_players: pd.DataFrame, df_impact: pd.Data
                 "Korekta λ Ataku": i_df["korekta_lambda_att"].apply(lambda v: f"×{v:.3f}"),
                 "Korekta λ Obrony Rywala": i_df["korekta_lambda_def_rywala"].apply(lambda v: f"×{v:.3f}"),
             })
-            st.dataframe(df_imp_disp, use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(imp_cols), use_container_width=True, hide_index=True)
         else:
             st.success("Brak istotnych osłabień kadrowych spełniających wybrane filtry.")
     else:
-        st.info("Brak danych w raporcie `squad_impact`.")
+        st.info(f"Brak danych w raporcie `squad_impact` dla: {cfg['short']}.")
 
 
-# --- ŁADOWANIE DANYCH I PRZETWARZANIE ---
+# =====================================================================
+# ŁADOWANIE DANYCH Z SUPABASE (RAZ DLA WSZYSTKICH SPORTÓW — CACHE 15 MIN)
+# =====================================================================
 df_all = load_predictions_from_supabase()
 df_players_all, df_impact_all, players_src = load_players_and_impact()
 
+
+# =====================================================================
+# PANEL BOCZNY: NAWIGACJA PO SPORTACH I FILTRY KONTEKSTOWE
+# =====================================================================
+st.sidebar.header("🏟️ Wybierz Dyscyplinę")
+
+selected_sport = st.sidebar.radio(
+    "Aktywny widok sportowy",
+    options=SPORT_OPTIONS,
+    index=0,
+    format_func=lambda s: SPORT_CONFIG[s]["label"],
+    label_visibility="collapsed",
+)
+
+sport_cfg = SPORT_CONFIG[selected_sport]
+st.sidebar.markdown("---")
+st.sidebar.header("⚙️ Filtry Analityczne")
+
+# Filtr wersji silnika dopasowany do wybranego sportu
+if selected_sport == "football":
+    engine_filter = st.sidebar.radio(
+        "Wersja silnika modelu",
+        options=[
+            "Wszystkie kolejki (v1.0–v2.5)",
+            "Silnik z xG (v2.4–v2.5, od 2026-12-04)",
+            "Tylko v2.5 (Multi-Market SQL)",
+        ],
+        index=0,
+        key="engine_filter_football",
+        help="Przełącza widok między pełnym archiwum piłkarskim a nowszymi generacjami modelu.",
+    )
+elif selected_sport == "all":
+    engine_filter = st.sidebar.radio(
+        "Zakres wersji modeli",
+        options=[
+            "Wszystkie generacje (pełne archiwum)",
+            "Tylko aktualne silniki (v2.4+, nhl-v1.0, nba-v1.0)",
+        ],
+        index=0,
+        key="engine_filter_all",
+    )
+elif selected_sport == "nhl":
+    engine_filter = "nhl-v1.0"
+    st.sidebar.caption("Silnik: **nhl-v1.0** (Dixon-Coles 60m + OT/SO + MoneyPuck xG/GSAx + B2B)")
+else:
+    engine_filter = "nba-v1.0"
+    st.sidebar.caption("Silnik: **nba-v1.0** (Planowany: Pace / OffRtg / DefRtg + Usage Rate)")
+
+# Rynki dopasowane wyłącznie do wybranego sportu (nie zaśmiecają widoku)
+sport_markets = sport_cfg["markets"]
+selected_markets = st.sidebar.multiselect(
+    "Rynki do analizy",
+    options=sport_markets,
+    default=sport_markets,
+    format_func=lambda m: MARKET_LABELS.get(m, m),
+    key=f"markets_{selected_sport}",
+    help="Lista rynków automatycznie dopasowuje się do wybranej dyscypliny.",
+)
+
+min_ev_pct = st.sidebar.slider(
+    "Minimalny próg EV (%) — zakłady z kursem",
+    min_value=0.0,
+    max_value=20.0,
+    value=5.0 if selected_sport == "football" else 4.0,
+    step=0.5,
+    key=f"min_ev_{selected_sport}",
+    help="Filtruje zakłady posiadające kurs bukmacherski według minimalnej przewagi EV.",
+)
+min_ev = min_ev_pct / 100.0
+
+st.sidebar.markdown("---")
 if not df_all.empty:
-    st.sidebar.success(f"SQL Supabase: załadowano {len(df_all)} predykcji")
+    counts_by_sport = df_all["sport"].value_counts().to_dict()
+    sport_summary = " • ".join(
+        f"{SPORT_CONFIG[s]['icon']} {counts_by_sport.get(s, 0)}"
+        for s in ["football", "nhl", "nba"]
+        if counts_by_sport.get(s, 0) > 0
+    )
+    st.sidebar.success(f"SQL Supabase: {len(df_all)} typów ({sport_summary})")
 elif not SUPABASE_ANON_KEY:
     st.sidebar.error("Brak klucza `supabase_anon_key` w Streamlit Secrets.")
+st.sidebar.caption("Odczyt z PostgreSQL (Supabase, klucz anon, cache 15 min).")
 
+
+# =====================================================================
+# NAGŁÓWEK GŁÓWNY I OPIS PROJEKTU
+# =====================================================================
+st.title(f"📈 ValueBet Bot — {sport_cfg['label']}")
+st.markdown(sport_cfg["subtitle"])
+
+with st.expander("ℹ️ O projekcie: Misja, Metodologia i Plan Rozwoju", expanded=False):
+    col_m1, col_m2, col_m3 = st.columns(3)
+
+    with col_m1:
+        st.markdown("### 🎯 Nasza Misja")
+        st.markdown(
+            "Koniec z „typowaniem na czuja” i kasowaniem przegranych kuponów. "
+            "Budujemy wielosportowy, w pełni jawny system oparty na danych, w którym każda predykcja trafia do "
+            "bazy PostgreSQL przed pierwszym gwizdkiem. Jakość modeli weryfikujemy przez **Yield (netto 12%)** "
+            "oraz **CLV (Closing Line Value)**."
+        )
+
+    with col_m2:
+        st.markdown("### ⚙️ Architektura Silników")
+        st.markdown(
+            "- **Piłka nożna (v2.5):** Dixon-Coles + xG + Time Decay (1X2, Gole, BTTS, Handicapy) oraz Negative Binomial (Rożne, Kartki, Player Props).\n"
+            "- **Hokej NHL (v1.0 Shadow):** Dixon-Coles 60 min + korekta OT/SO + MoneyPuck xG/GSAx + zmęczenie Back-to-Back + *Shots on Goal*.\n"
+            "- **NBA (W przygotowaniu):** Rozkład Normalny (Pace, OffRtg/DefRtg) + redystrybucja Usage Rate po kontuzjach."
+        )
+
+    with col_m3:
+        st.markdown("### 🗺️ Plan Rozwoju")
+        st.markdown(
+            "- **Etap 1 (Gotowe):** Piłka nożna (Anglia, Hiszpania, Włochy) + live dashboard z CLV.\n"
+            "- **Etap 2 (Gotowe / W kalibracji):** Relacyjna baza **PostgreSQL (Supabase)**, nowe rynki piłkarskie, **Player Props** oraz start modułu **NHL Shadow**.\n"
+            "- **Etap 3 (Wkrótce):** Przeniesienie harmonogramu na serwer Oracle, start **NBA Shadow** i strefa subskrybentów."
+        )
+
+    st.caption(
+        "⚠️ *Nota: Projekt ma charakter analityczno-badawczy i nie stanowi porady inwestycyjnej. "
+        "Zakłady bukmacherskie wiążą się z ryzykiem utraty kapitału — graj odpowiedzialnie (18+).*"
+    )
+
+st.markdown("---")
+
+
+# =====================================================================
+# ZAKŁADKI GŁÓWNE (DANE IZOLOWANE WG WYBRANEGO SPORTU)
+# =====================================================================
 tab1, tab2, tab3 = st.tabs([
-    "🏆 Ligi Aktywne (Typy Główne)",
+    "🏆 Typy Aktywne",
     "👻 Tryb Shadow & Nowe Rynki",
     "🏃 Statystyki Zawodników & Kontuzje",
 ])
 
 if not df_all.empty:
+    df_work = df_all.copy()
     for num_col in ["model_prob", "fair_odds", "bookie_odds", "ev", "clv", "profit_brutto", "profit_netto"]:
-        if num_col in df_all.columns:
-            df_all[num_col] = pd.to_numeric(df_all[num_col], errors="coerce")
+        if num_col in df_work.columns:
+            df_work[num_col] = pd.to_numeric(df_work[num_col], errors="coerce")
 
-    df_all["is_shadow"] = df_all["is_shadow"].fillna(False).astype(bool)
+    df_work["is_shadow"] = df_work["is_shadow"].fillna(False).astype(bool)
 
-    # Filtr wersji silnika
-    if engine_filter.startswith("Tylko v2.5"):
-        df_filtered = df_all[df_all["model_version"] == "v2.5"].copy()
-    elif engine_filter.startswith("Silnik z xG"):
-        df_filtered = df_all[df_all["model_version"].isin(["v2.4", "v2.5"])].copy()
+    # 1. Izolacja po wybranym sporcie
+    if selected_sport != "all":
+        df_filtered = df_work[df_work["sport"] == selected_sport].copy()
     else:
-        df_filtered = df_all.copy()
+        df_filtered = df_work.copy()
 
-    # Filtr wybranych rynków
+    # 2. Filtr wersji silnika
+    if selected_sport == "football":
+        if engine_filter.startswith("Tylko v2.5"):
+            df_filtered = df_filtered[df_filtered["model_version"] == "v2.5"].copy()
+        elif engine_filter.startswith("Silnik z xG"):
+            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.4", "v2.5"])].copy()
+    elif selected_sport == "all":
+        if engine_filter.startswith("Tylko aktualne"):
+            df_filtered = df_filtered[df_filtered["model_version"] != "v1.0-v2.3"].copy()
+
+    # 3. Filtr wybranych rynków
     if selected_markets:
         df_filtered = df_filtered[df_filtered["market"].isin(selected_markets)].copy()
 
-    # Filtr EV dotyczy wyłącznie zakładów posiadających kurs bukmacherski (nie ukrywa kalibracji Fair Odds dla Rożnych/Kartek)
+    # 4. Filtr EV (dotyczy wyłącznie zakładów z kursem bukmacherskim)
     has_odds = df_filtered["bookie_odds"].notna() & (df_filtered["bookie_odds"] > 1.0)
     ev_ok = df_filtered["ev"].fillna(0.0) >= min_ev
 
@@ -739,14 +952,28 @@ if not df_all.empty:
     df_shadow = df_filtered[df_filtered["is_shadow"] & ((~has_odds) | ev_ok)].copy()
 
     with tab1:
-        render_predictions_tab(df_aktywne, "Ligi Aktywne", engine_filter, is_shadow_tab=False)
+        render_predictions_tab(
+            df_aktywne,
+            f"Typy Aktywne ({sport_cfg['short']})",
+            selected_sport,
+            engine_filter,
+            sport_markets,
+            is_shadow_tab=False,
+        )
 
     with tab2:
         st.caption(
-            "Strefa testowa i kalibracji: ligi Shadow (Niemcy, Francja) oraz nowe rynki v2.5 "
-            "(BTTS, Handicapy, Rzuty rożne, Kartki) zbierane przed promocją na kanał główny."
+            f"Strefa testowa i kalibracji dla: **{sport_cfg['label']}** — "
+            "nowe rynki i dyscypliny weryfikowane przed promocją na kanał główny."
         )
-        render_predictions_tab(df_shadow, "Tryb Shadow & Nowe Rynki", engine_filter, is_shadow_tab=True)
+        render_predictions_tab(
+            df_shadow,
+            f"Tryb Shadow ({sport_cfg['short']})",
+            selected_sport,
+            engine_filter,
+            sport_markets,
+            is_shadow_tab=True,
+        )
 else:
     msg = (
         "Dodaj `supabase_url` i `supabase_anon_key` w **Streamlit Cloud → Settings → Secrets**, "
@@ -760,4 +987,4 @@ else:
         st.warning(msg)
 
 with tab3:
-    render_players_and_injuries_tab(df_players_all, df_impact_all, players_src)
+    render_players_and_injuries_tab(df_players_all, df_impact_all, players_src, selected_sport)
