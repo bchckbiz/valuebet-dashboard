@@ -71,13 +71,14 @@ PL_TZ = ZoneInfo("Europe/Warsaw")
 
 MARKET_LABELS = {
     "1X2": "1X2",
-    "TOTAL_GOALS": "Gole (O/U 2.5)",
+    "MONEYLINE": "Moneyline (OT/SO)",
+    "TOTAL_GOALS": "Gole (O/U)",
     "BTTS": "BTTS (Obie strzelą)",
-    "SPREAD": "Handicapy (Spreads)",
+    "SPREAD": "Handicapy / Puck Line",
     "CORNERS": "Rzuty rożne",
     "CARDS": "Kartki drużynowe",
 }
-MARKET_ORDER = ["1X2", "TOTAL_GOALS", "BTTS", "SPREAD", "CORNERS", "CARDS"]
+MARKET_ORDER = ["1X2", "MONEYLINE", "TOTAL_GOALS", "BTTS", "SPREAD", "CORNERS", "CARDS"]
 
 # --- PANEL BOCZNY (FILTRY) ---
 st.sidebar.header("⚙️ Filtry Analityczne")
