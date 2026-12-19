@@ -438,8 +438,8 @@ def render_predictions_tab(
         st.metric(label="Skuteczność", value=f"{wr:.1f}%", delta=delta_txt)
     with col3:
         zysk_netto = float(df_settled_priced["profit_netto"].sum()) if not df_settled_priced.empty else 0.0
-        n_priced = len(df_settled_priced)
-        yield_netto = (zysk_netto / n_priced * 100.0) if n_priced > 0 else 0.0
+        total_stake = float(df_settled_priced["stake"].fillna(1.0).sum()) if (not df_settled_priced.empty and "stake" in df_settled_priced.columns) else float(len(df_settled_priced))
+        yield_netto = (zysk_netto / total_stake * 100.0) if total_stake > 0 else 0.0
         st.metric(label="Zysk Netto (12%)", value=f"{zysk_netto:+.2f} j", delta=f"Yield {yield_netto:+.1f}%")
     with col4:
         valid_odds = df_sub[df_sub["bookie_odds"].notna() & (df_sub["bookie_odds"] > 1.0)]["bookie_odds"]
@@ -457,14 +457,16 @@ def render_predictions_tab(
     # --- WYKRESY ---
     if not df_settled_priced.empty:
         if selected_sport == "football":
-            if engine_mode_label.startswith("Tylko v2.5"):
-                st.success("🚀 **Filtr: Tylko silnik v2.5** — wyświetlasz wyniki wielorynkowego silnika zapisującego bezpośrednio do Supabase.")
+            if engine_mode_label.startswith("Tylko v2.6"):
+                st.success("🚀 **Filtr: Tylko silnik v2.6** — stawkowanie 0.25 Kelly, filtr Pinnacle No-Vig i parametry kalibrowane per liga.")
+            elif engine_mode_label.startswith("Tylko v2.5"):
+                st.success("🚀 **Filtr: Silnik v2.5–v2.6** — wyniki wielorynkowego silnika zapisującego bezpośrednio do Supabase.")
             elif engine_mode_label.startswith("Silnik z xG"):
-                st.success("🚀 **Filtr: Silnik z xG (v2.4–v2.5)** — wyświetlasz kolejki oparte na danych xG, Time Decay i filtrze EV >= 5%.")
+                st.success("🚀 **Filtr: Silnik z xG (v2.4–v2.6)** — kolejki oparte na danych xG, Time Decay i filtrze EV >= 5%.")
             else:
                 st.info(
-                    "ℹ️ **Pełne archiwum piłkarskie (v1.0–v2.5):** Kolejki przed `2026-12-04` pochodzą ze starszych wersji bez xG. "
-                    "W panelu bocznym możesz odfiltrować generację **v2.4–v2.5** oraz konkretne rynki."
+                    "ℹ️ **Pełne archiwum piłkarskie (v1.0–v2.6):** Kolejki przed `2026-12-04` pochodzą ze starszych wersji bez xG. "
+                    "W panelu bocznym możesz odfiltrować generację **v2.4–v2.6** oraz konkretne rynki."
                 )
 
         zysk_kol = (
@@ -564,6 +566,7 @@ def render_predictions_tab(
                 lambda r: f"+{r['ev'] * 100:.2f}%" if (pd.notna(r["bookie_odds"]) and r["bookie_odds"] > 1.0 and pd.notna(r["ev"])) else "Kalibracja",
                 axis=1,
             ),
+            "Stawka": df_pending["stake"].fillna(1.0).apply(lambda v: f"{v:.2f} j") if "stake" in df_pending.columns else "1.00 j",
             "Wersja": df_pending["model_version"],
         })
         st.dataframe(pd.DataFrame(p_cols), use_container_width=True, hide_index=True)
@@ -596,6 +599,7 @@ def render_predictions_tab(
             ),
             "CLV": df_hist["clv"].apply(lambda v: f"{v * 100:+.2f}%" if pd.notna(v) else "-"),
             "Rozliczenie": df_hist["settlement"].apply(format_settlement_badge),
+            "Stawka": df_hist["stake"].fillna(1.0).apply(lambda v: f"{v:.2f} j") if "stake" in df_hist.columns else "1.00 j",
             "Bilans (12%)": df_hist["profit_netto"].apply(lambda v: f"{v:+.2f} j" if pd.notna(v) else "-"),
             "Wersja": df_hist["model_version"],
         })
@@ -804,9 +808,10 @@ if selected_sport == "football":
     engine_filter = st.sidebar.radio(
         "Wersja silnika modelu",
         options=[
-            "Wszystkie kolejki (v1.0–v2.5)",
-            "Silnik z xG (v2.4–v2.5, od 2026-12-04)",
-            "Tylko v2.5 (Multi-Market SQL)",
+            "Wszystkie kolejki (v1.0–v2.6)",
+            "Silnik z xG (v2.4–v2.6, od 2026-12-04)",
+            "Tylko v2.5–v2.6 (Multi-Market SQL)",
+            "Tylko v2.6 (Kelly + Pinnacle Guard)",
         ],
         index=0,
         key="engine_filter_football",
@@ -823,8 +828,8 @@ elif selected_sport == "all":
         key="engine_filter_all",
     )
 elif selected_sport == "nhl":
-    engine_filter = "nhl-v1.0"
-    st.sidebar.caption("Silnik: **nhl-v1.0** (Dixon-Coles 60m + OT/SO + MoneyPuck xG/GSAx + B2B)")
+    engine_filter = "nhl-v1.1"
+    st.sidebar.caption("Silnik: **nhl-v1.1** (Dixon-Coles 60m + OT/SO + MoneyPuck xG/GSAx + B2B)")
 else:
     engine_filter = "nba-v1.0"
     st.sidebar.caption("Silnik: **nba-v1.0** (Planowany: Pace / OffRtg / DefRtg + Usage Rate)")
@@ -844,7 +849,7 @@ min_ev_pct = st.sidebar.slider(
     "Minimalny próg EV (%) — zakłady z kursem",
     min_value=0.0,
     max_value=20.0,
-    value=5.0 if selected_sport == "football" else 4.0,
+    value=5.0 if selected_sport == "football" else 2.0,
     step=0.5,
     key=f"min_ev_{selected_sport}",
     help="Filtruje zakłady posiadające kurs bukmacherski według minimalnej przewagi EV.",
@@ -918,7 +923,7 @@ tab1, tab2, tab3 = st.tabs([
 
 if not df_all.empty:
     df_work = df_all.copy()
-    for num_col in ["model_prob", "fair_odds", "bookie_odds", "ev", "clv", "profit_brutto", "profit_netto"]:
+    for num_col in ["model_prob", "fair_odds", "bookie_odds", "ev", "stake", "clv", "profit_brutto", "profit_netto"]:
         if num_col in df_work.columns:
             df_work[num_col] = pd.to_numeric(df_work[num_col], errors="coerce")
 
@@ -932,10 +937,12 @@ if not df_all.empty:
 
     # 2. Filtr wersji silnika
     if selected_sport == "football":
-        if engine_filter.startswith("Tylko v2.5"):
-            df_filtered = df_filtered[df_filtered["model_version"] == "v2.5"].copy()
+        if engine_filter.startswith("Tylko v2.6"):
+            df_filtered = df_filtered[df_filtered["model_version"] == "v2.6"].copy()
+        elif engine_filter.startswith("Tylko v2.5"):
+            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.5", "v2.6"])].copy()
         elif engine_filter.startswith("Silnik z xG"):
-            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.4", "v2.5"])].copy()
+            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.4", "v2.5", "v2.6"])].copy()
     elif selected_sport == "all":
         if engine_filter.startswith("Tylko aktualne"):
             df_filtered = df_filtered[df_filtered["model_version"] != "v1.0-v2.3"].copy()
