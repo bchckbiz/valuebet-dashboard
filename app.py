@@ -828,8 +828,8 @@ elif selected_sport == "all":
         key="engine_filter_all",
     )
 elif selected_sport == "nhl":
-    engine_filter = "nhl-v1.1"
-    st.sidebar.caption("Silnik: **nhl-v1.1** (Dixon-Coles 60m + OT/SO + MoneyPuck xG/GSAx + B2B)")
+    engine_filter = "nhl-v1.2"
+    st.sidebar.caption("Silnik: **nhl-v1.2** (Dixon-Coles 60m + OT/SO + MoneyPuck xG/GSAx + B2B)")
 else:
     engine_filter = "nba-v1.0"
     st.sidebar.caption("Silnik: **nba-v1.0** (Planowany: Pace / OffRtg / DefRtg + Usage Rate)")
@@ -849,7 +849,7 @@ min_ev_pct = st.sidebar.slider(
     "Minimalny próg EV (%) — zakłady z kursem",
     min_value=0.0,
     max_value=20.0,
-    value=5.0 if selected_sport == "football" else 2.0,
+    value=5.0 if selected_sport == "football" else 3.0,
     step=0.5,
     key=f"min_ev_{selected_sport}",
     help="Filtruje zakłady posiadające kurs bukmacherski według minimalnej przewagi EV.",
@@ -938,11 +938,11 @@ if not df_all.empty:
     # 2. Filtr wersji silnika
     if selected_sport == "football":
         if engine_filter.startswith("Tylko v2.6"):
-            df_filtered = df_filtered[df_filtered["model_version"] == "v2.6"].copy()
+            df_filtered = df_filtered[df_filtered["model_version"].astype(str).str.startswith("v2.6")].copy()
         elif engine_filter.startswith("Tylko v2.5"):
-            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.5", "v2.6"])].copy()
+            df_filtered = df_filtered[df_filtered["model_version"].astype(str).str.startswith(("v2.5", "v2.6"))].copy()
         elif engine_filter.startswith("Silnik z xG"):
-            df_filtered = df_filtered[df_filtered["model_version"].isin(["v2.4", "v2.5", "v2.6"])].copy()
+            df_filtered = df_filtered[df_filtered["model_version"].astype(str).str.startswith(("v2.4", "v2.5", "v2.6"))].copy()
     elif selected_sport == "all":
         if engine_filter.startswith("Tylko aktualne"):
             df_filtered = df_filtered[df_filtered["model_version"] != "v1.0-v2.3"].copy()
